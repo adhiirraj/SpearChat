@@ -100,8 +100,8 @@ const cryptoState = (() => {
                 storageKey,
                 fromBase64(record.ciphertext)
             );
-        } catch {
-            throw new Error("Could not unlock your private keys. Check your password or restore the correct backup.");
+        } catch (error) {
+            throw new Error("Could not unlock your private keys. Check your password or restore the correct backup. (" + error.message + ")");
         }
         const decoded = JSON.parse(decoder.decode(plaintext));
         const bundle = {
