@@ -71,12 +71,7 @@ const chat = {
             );
             const fingerprint = await window.cryptoState.fingerprint(peer.signaturePublicKey);
             ui.showPeerFingerprint(peer.username, fingerprint, firstSeen);
-            if (firstSeen) {
-                ui.showStatus(
-                    "First contact: this valid signing identity was pinned automatically. For stronger protection against first-contact impersonation, compare the fingerprint through a separate trusted channel. Future key changes will be blocked.",
-                    false
-                );
-            }
+            // Fingerprint and pin state are shown in the header; no persistent banner.
         } catch (error) {
             ui.showStatus(error.message, true);
         }
@@ -206,6 +201,7 @@ const chat = {
                 throw new Error("Select a direct message or room first");
             }
             ui.appendMessage(auth.username, plaintext, encrypted.timestamp, "text", true);
+            ui.clearStatus();
         } catch (error) {
             ui.showStatus("Message not sent: " + error.message, true);
         }
@@ -222,7 +218,7 @@ const chat = {
         } catch (error) {
             ui.appendMessage("SECURITY", "MESSAGE BLOCKED — " + error.message, message.timestamp, "text", false);
             ui.showStatus(
-                "This message failed automatic signature or identity verification and was not decrypted. " + error.message,
+                "Message blocked: signature or identity verification failed. " + error.message,
                 true
             );
             return;
@@ -231,14 +227,13 @@ const chat = {
         if (verification.firstSeen) {
             const fingerprint = await window.cryptoState.fingerprint(message.senderSignaturePublicKey);
             ui.showPeerFingerprint(message.sender, fingerprint, true);
-            ui.showStatus(
-                message.sender + "'s message signature and KEM identity certificate were verified. The signing key was pinned automatically on first use. Compare the fingerprint out of band for stronger first-contact assurance.",
-                false
-            );
         }
 
         try {
             const plaintext = await window.cryptoState.decryptMessage(message, auth.userId);
+            // A successful verified + decrypted message supersedes any earlier
+            // verification warning from another item in the loaded history.
+            ui.clearStatus();
             const isActive =
                 (message.type === "dm" && (
                     message.senderId === chat.activeRecipientId ||
@@ -254,7 +249,7 @@ const chat = {
         } catch (error) {
             ui.appendMessage("SECURITY", "DECRYPTION FAILED — " + error.message, message.timestamp, "text", false);
             ui.showStatus(
-                "The sender's signature and identity were verified, but this message could not be decrypted for this account. " + error.message,
+                "Message could not be decrypted for this account. " + error.message,
                 true
             );
         }
