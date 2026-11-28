@@ -2,7 +2,89 @@ import os
 import sqlite3
 
 
+def _init_postgres():
+    from db_postgres import pool
+
+    with pool.connection() as connection:
+        with connection.cursor() as cursor:
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS users (
+                    id BIGSERIAL PRIMARY KEY,
+                    username TEXT UNIQUE NOT NULL,
+                    argon2_hash TEXT NOT NULL,
+                    public_key TEXT,
+                    signature_public_key TEXT NOT NULL DEFAULT '',
+                    public_key_signature TEXT NOT NULL DEFAULT '',
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                )
+            """)
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS sessions (
+                    token TEXT PRIMARY KEY,
+                    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    expires_at TIMESTAMPTZ NOT NULL
+                )
+            """)
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS rooms (
+                    id BIGSERIAL PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    created_by BIGINT NOT NULL REFERENCES users(id)
+                )
+            """)
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS memberships (
+                    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    room_id BIGINT NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+                    PRIMARY KEY (user_id, room_id)
+                )
+            """)
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS messages (
+                    id BIGSERIAL PRIMARY KEY,
+                    sender_id BIGINT NOT NULL REFERENCES users(id),
+                    room_id BIGINT REFERENCES rooms(id),
+                    recipient_id BIGINT REFERENCES users(id),
+                    ciphertext TEXT NOT NULL,
+                    nonce TEXT NOT NULL,
+                    timestamp TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                    envelopes TEXT NOT NULL DEFAULT '{}',
+                    signature TEXT NOT NULL DEFAULT ''
+                )
+            """)
+            cursor.execute("""
+                ALTER TABLE users
+                ADD COLUMN IF NOT EXISTS signature_public_key TEXT NOT NULL DEFAULT ''
+            """)
+            cursor.execute("""
+                ALTER TABLE users
+                ADD COLUMN IF NOT EXISTS public_key_signature TEXT NOT NULL DEFAULT ''
+            """)
+            cursor.execute("""
+                ALTER TABLE messages
+                ADD COLUMN IF NOT EXISTS envelopes TEXT NOT NULL DEFAULT '{}'
+            """)
+            cursor.execute("""
+                ALTER TABLE messages
+                ADD COLUMN IF NOT EXISTS signature TEXT NOT NULL DEFAULT ''
+            """)
+            cursor.execute("""
+                CREATE INDEX IF NOT EXISTS messages_dm_lookup
+                ON messages (sender_id, recipient_id, id DESC)
+                WHERE room_id IS NULL
+            """)
+            cursor.execute("""
+                CREATE INDEX IF NOT EXISTS messages_room_lookup
+                ON messages (room_id, id DESC)
+                WHERE room_id IS NOT NULL
+            """)
+
+
 def init_db():
+    if os.environ.get("DATABASE_URL"):
+        _init_postgres()
+        return
+
     db_path = os.environ.get(
         "SPEARCHAT_DB_PATH",
         os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "database.db"),
