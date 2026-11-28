@@ -84,19 +84,12 @@
 
             <!-- Right Panel: Info -->
             <div id="right-panel" class="panel">
-                <div class="section-label">MEMBERS <a href="#" class="see-all">SEE ALL</a></div>
-                <div id="members">
-                    <!-- populated by JS -->
+                <div class="section-label">
+                    <span>MEMBERS</span>
+                    <span id="members-count" class="section-meta"></span>
                 </div>
-
-                <div class="section-label">SHARED MEDIA <a href="#" class="see-all">SEE ALL</a></div>
-                <div id="shared-media">
-                    <!-- populated by JS -->
-                </div>
-
-                <div class="section-label">FILES <a href="#" class="see-all">SEE ALL</a></div>
-                <div id="files">
-                    <!-- populated by JS -->
+                <div id="members" aria-live="polite">
+                    <p class="members-empty">OPEN AN ENCRYPTED ROOM TO VIEW ITS MEMBERS.</p>
                 </div>
             </div>
         </div>
