@@ -115,6 +115,10 @@ const ui = {
     setActiveChat: (name, subtitle) => {
         document.getElementById("active-chat-name").textContent = name;
         document.getElementById("active-chat-members").textContent = subtitle || "";
+        const trustButton = document.getElementById("trust-peer-key");
+        if (trustButton) trustButton.classList.add("hidden");
+        const fingerprint = document.getElementById("identity-fingerprint");
+        if (fingerprint) fingerprint.textContent = "";
         ui.clearMessages();
         const status = document.getElementById("app-status");
         if (status) status.classList.add("hidden");
