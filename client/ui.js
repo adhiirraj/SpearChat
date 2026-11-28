@@ -101,6 +101,51 @@ const ui = {
         ui._addListItem(section, room.name, "ENCRYPTED ROOM", () => chat.loadRoom(room.id, room.name));
     },
 
+    renderMembers: (members = [], emptyMessage = "NO MEMBERS FOUND") => {
+        const section = document.getElementById("members");
+        const count = document.getElementById("members-count");
+        if (!section) return;
+
+        section.replaceChildren();
+        const safeMembers = Array.isArray(members) ? members : [];
+        if (count) count.textContent = safeMembers.length ? String(safeMembers.length).padStart(2, "0") : "";
+
+        if (safeMembers.length === 0) {
+            const empty = document.createElement("p");
+            empty.className = "members-empty";
+            empty.textContent = emptyMessage;
+            section.appendChild(empty);
+            return;
+        }
+
+        safeMembers.forEach(member => {
+            const row = document.createElement("div");
+            row.className = "member-row";
+
+            const avatar = document.createElement("span");
+            avatar.className = "avatar";
+            avatar.textContent = String(member.username || "?").slice(0, 2).toUpperCase();
+
+            const info = document.createElement("span");
+            info.className = "item-info";
+
+            const name = document.createElement("span");
+            name.className = "item-name";
+            const isSelf = Number(member.id) === Number(auth.userId);
+            name.textContent = String(member.username || "UNKNOWN") + (isSelf ? " (YOU)" : "");
+
+            const detail = document.createElement("span");
+            detail.className = "item-preview";
+            detail.textContent = member.public_key && member.signature_public_key
+                ? "ML-KEM-768 · ML-DSA-65"
+                : "KEYS NOT REGISTERED";
+
+            info.append(name, detail);
+            row.append(avatar, info);
+            section.appendChild(row);
+        });
+    },
+
     renderDMList: (users) => {
         const section = document.getElementById("dms-section");
         section.replaceChildren();
@@ -123,6 +168,9 @@ const ui = {
         if (fingerprint) fingerprint.textContent = "";
         ui.clearMessages();
         ui.clearStatus();
+        if (subtitle !== "ENCRYPTED ROOM") {
+            ui.renderMembers([], "OPEN AN ENCRYPTED ROOM TO VIEW ITS MEMBERS.");
+        }
     },
 
     clearMessages: () => {

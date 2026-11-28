@@ -138,6 +138,24 @@ class SpearChatBackendTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual({m["id"] for m in members}, {owner["id"], member["id"]})
         self.assertFalse(db.is_room_member(outsider["id"], room_id))
 
+        # The room-members WebSocket response must include the room's members
+        # and must not disclose membership to a non-member.
+        membership_socket = FakeWebSocket()
+        membership_socket.user_id = owner["id"]
+        await main._send_room_info(membership_socket, room_id)
+        response = json.loads(membership_socket.messages[0])
+        self.assertEqual(response["type"], "room_members")
+        self.assertEqual(response["roomId"], room_id)
+        self.assertEqual(
+            {person["id"] for person in response["members"]},
+            {owner["id"], member["id"]},
+        )
+
+        outsider_socket = FakeWebSocket()
+        outsider_socket.user_id = outsider["id"]
+        with self.assertRaises(PermissionError):
+            await main._send_room_info(outsider_socket, room_id)
+
         envelope = {
             "kemCiphertext": "opaque",
             "salt": "opaque",
