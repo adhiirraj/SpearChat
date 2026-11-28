@@ -19,7 +19,7 @@ const cryptoState = (() => {
     }
 
     function fromBase64(value) {
-        if (typeof value !== "string" || value.length > 20000) throw new Error("Invalid encoded key material");
+        if (typeof value !== "string" || value.length > 100000) throw new Error("Invalid encoded key material");
         const binary = atob(value);
         const bytes = new Uint8Array(binary.length);
         for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
