@@ -29,6 +29,11 @@ const ui = {
         if (element) element.textContent = "YOUR SIGNING KEY FINGERPRINT: " + fingerprint;
     },
 
+    showPeerFingerprint: (username, fingerprint) => {
+        const element = document.getElementById("identity-fingerprint");
+        if (element) element.textContent = username.toUpperCase() + " SIGNING KEY: " + fingerprint + " — VERIFY OUT OF BAND";
+    },
+
     showChat: () => {
         document.getElementById("auth-view").classList.add("hidden");
         document.getElementById("auth-view").classList.remove("active");
