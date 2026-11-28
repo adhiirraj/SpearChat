@@ -82,6 +82,20 @@ assert.equal(
     "An invalid message must not create a first-use identity pin"
 );
 
+const missingCertificate = { ...signedMessage };
+delete missingCertificate.senderPublicKey;
+delete missingCertificate.senderKemPublicKeySignature;
+await assert.rejects(
+    () => api.verifyMessage(missingCertificate, alice.signaturePublicKeyBase64, "no_certificate_test"),
+    /certificate is missing/,
+    "Messages without a sender identity certificate must not be pinned"
+);
+assert.equal(
+    api.isTrustedIdentity("no_certificate_test", alice.signaturePublicKeyBase64),
+    false,
+    "A missing identity certificate must not create a first-use pin"
+);
+
 const invalidCertificate = {
     ...signedMessage,
     senderKemPublicKeySignature: bob.kemPublicKeySignatureBase64
