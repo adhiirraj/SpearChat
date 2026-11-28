@@ -10,6 +10,13 @@ from urllib.parse import urlparse
 import websockets
 from websockets.legacy.server import serve
 
+from env_loader import load_project_env
+
+# Load Neon CLI's .env / .env.local before importing the database backend.
+# Render-provided environment variables take precedence over local files.
+load_project_env(Path(__file__).resolve().parent.parent)
+
+
 import auth
 import db
 import init_db
