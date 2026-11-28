@@ -2,7 +2,10 @@ import sqlite3
 import os
 
 def init_db():
-    _db_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'database.db')
+    _db_path = os.environ.get(
+        "SPEARCHAT_DB_PATH",
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "database.db"),
+    )
     connection = sqlite3.connect(_db_path)
     cursor = connection.cursor()
 
