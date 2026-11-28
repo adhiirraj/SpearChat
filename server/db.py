@@ -1,7 +1,10 @@
 import sqlite3
 import os
 
-_DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'database.db')
+_DB_PATH = os.environ.get(
+    "SPEARCHAT_DB_PATH",
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "database.db"),
+)
 connection = sqlite3.connect(_DB_PATH)
 
 def dict_factory(cursor, row):

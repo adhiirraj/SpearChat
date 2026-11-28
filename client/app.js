@@ -1,5 +1,8 @@
 const app = {
-    ws: new WebSocket("ws://localhost:8765"),
+    ws: new WebSocket(
+        window.SPEARCHAT_WS_URL ||
+        ((window.location.protocol === 'https:' ? 'wss://' : 'ws://') + window.location.host + '/ws')
+    ),
 
     mySecretKey: null,
 

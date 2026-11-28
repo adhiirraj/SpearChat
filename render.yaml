@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: spearchat
+    runtime: python
+    plan: starter
+    branch: main
+    buildCommand: pip install -r requirements.txt
+    startCommand: python server/main.py
+    healthCheckPath: /healthz
+    autoDeployTrigger: commit
+    domains:
+      - spearchat.adhiirraj.me
+    disk:
+      name: spearchat-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.8"
+      - key: SPEARCHAT_DB_PATH
+        value: /var/data/database.db
