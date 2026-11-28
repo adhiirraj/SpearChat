@@ -59,11 +59,17 @@ async def process_http_request(path, request_headers):
 
     body = target.read_bytes()
     content_type = mimetypes.guess_type(str(target))[0] or "application/octet-stream"
-    cache = "no-cache" if target.name == "index.html" else "public, max-age=3600"
+    # This app ships frequently changing HTML, CSS, and JavaScript together.
+    # Avoid stale cached client modules after a deploy (especially crypto.bundle.js).
     return (
         HTTPStatus.OK,
-        [("Content-Type", content_type), ("Content-Length", str(len(body))),
-         ("Cache-Control", cache)],
+        [
+            ("Content-Type", content_type),
+            ("Content-Length", str(len(body))),
+            ("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0"),
+            ("Pragma", "no-cache"),
+            ("Expires", "0"),
+        ],
         body,
     )
 
