@@ -9,7 +9,7 @@ jobs:
   validate:
     runs-on: ubuntu-latest
     env:
-      SPEARCHAT_DB_PATH: ${{ runner.temp }}/spearchat-test.db
+      SPEARCHAT_DB_PATH: /tmp/spearchat-test.db
       PYTHONPATH: server
     steps:
       - name: Check out repository
