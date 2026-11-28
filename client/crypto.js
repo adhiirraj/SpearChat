@@ -7,6 +7,7 @@ const cryptoState = (() => {
     const STORAGE_PREFIX = "spearchat.keys.v2.";
     const TRUST_PREFIX = "spearchat.trusted-signing-keys.v1.";
     const KDF_ITERATIONS = 600000;
+    const KEM_CERT_CONTEXT = "SpearChat ML-KEM-768 identity key v1:";
 
     function toBase64(input) {
         const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
@@ -69,7 +70,8 @@ const cryptoState = (() => {
             kemPublicKey: toBase64(keyBundle.kemPublicKey),
             kemSecretKey: toBase64(keyBundle.kemSecretKey),
             signaturePublicKey: toBase64(keyBundle.signaturePublicKey),
-            signatureSecretKey: toBase64(keyBundle.signatureSecretKey)
+            signatureSecretKey: toBase64(keyBundle.signatureSecretKey),
+            kemPublicKeySignature: toBase64(keyBundle.kemPublicKeySignature)
         }));
         const encrypted = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, storageKey, plaintext);
         return {
@@ -106,11 +108,20 @@ const cryptoState = (() => {
             kemPublicKey: fromBase64(decoded.kemPublicKey),
             kemSecretKey: fromBase64(decoded.kemSecretKey),
             signaturePublicKey: fromBase64(decoded.signaturePublicKey),
-            signatureSecretKey: fromBase64(decoded.signatureSecretKey)
+            signatureSecretKey: fromBase64(decoded.signatureSecretKey),
+            kemPublicKeySignature: fromBase64(decoded.kemPublicKeySignature)
         };
         if (bundle.kemPublicKey.length !== 1184 || bundle.kemSecretKey.length !== 2400 ||
-            bundle.signaturePublicKey.length !== 1952 || bundle.signatureSecretKey.length !== 4032) {
+            bundle.signaturePublicKey.length !== 1952 || bundle.signatureSecretKey.length !== 4032 ||
+            bundle.kemPublicKeySignature.length !== 3309) {
             throw new Error("Key backup has unexpected ML-KEM / ML-DSA key lengths");
+        }
+        if (!verifyKemCertificate(
+            toBase64(bundle.kemPublicKey),
+            toBase64(bundle.signaturePublicKey),
+            toBase64(bundle.kemPublicKeySignature)
+        )) {
+            throw new Error("Your encrypted backup contains an invalid ML-KEM identity certificate");
         }
         return bundle;
     }
@@ -133,11 +144,17 @@ const cryptoState = (() => {
             }
             const kem = ml_kem768.keygen();
             const signature = ml_dsa65.keygen();
+            const kemPublicKeyBase64 = toBase64(kem.publicKey);
+            const kemPublicKeySignature = ml_dsa65.sign(
+                encoder.encode(KEM_CERT_CONTEXT + kemPublicKeyBase64),
+                signature.secretKey
+            );
             bundle = {
                 kemPublicKey: kem.publicKey,
                 kemSecretKey: kem.secretKey,
                 signaturePublicKey: signature.publicKey,
-                signatureSecretKey: signature.secretKey
+                signatureSecretKey: signature.secretKey,
+                kemPublicKeySignature
             };
             const record = await encryptBundle(username.toLowerCase(), password, bundle);
             localStorage.setItem(storageKey, JSON.stringify(record));
@@ -145,6 +162,7 @@ const cryptoState = (() => {
 
         const kemPublicKey = toBase64(bundle.kemPublicKey);
         const signaturePublicKey = toBase64(bundle.signaturePublicKey);
+        const kemPublicKeySignature = toBase64(bundle.kemPublicKeySignature);
         const remoteKemLength = remoteKeys.kemPublicKey ? fromBase64(remoteKeys.kemPublicKey).length : 0;
         const remoteSignatureLength = remoteKeys.signaturePublicKey ? fromBase64(remoteKeys.signaturePublicKey).length : 0;
         if (remoteKemLength === 1184 && remoteKeys.kemPublicKey !== kemPublicKey) {
@@ -153,10 +171,23 @@ const cryptoState = (() => {
         if (remoteSignatureLength === 1952 && remoteKeys.signaturePublicKey !== signaturePublicKey) {
             throw new Error("Your local ML-DSA key does not match the server identity. Login stopped to prevent silent key replacement.");
         }
+        if (remoteKemLength === 1184) {
+            if (!remoteKeys.kemPublicKeySignature || !verifyKemCertificate(
+                remoteKeys.kemPublicKey,
+                remoteKeys.signaturePublicKey,
+                remoteKeys.kemPublicKeySignature
+            )) {
+                throw new Error("The server's ML-KEM key is not authenticated by its pinned ML-DSA identity. Login stopped.");
+            }
+            if (remoteKeys.kemPublicKeySignature !== kemPublicKeySignature) {
+                throw new Error("Your local ML-KEM certificate does not match the server identity.");
+            }
+        }
 
         return {
             ...bundle,
             kemPublicKeyBase64: kemPublicKey,
+            kemPublicKeySignatureBase64: kemPublicKeySignature,
             signaturePublicKeyBase64: signaturePublicKey
         };
     }
@@ -181,6 +212,24 @@ const cryptoState = (() => {
         link.download = "spearchat-" + username.toLowerCase() + "-key-backup.json";
         link.click();
         URL.revokeObjectURL(url);
+    }
+
+    function verifyKemCertificate(kemPublicKeyBase64, signaturePublicKeyBase64, certificateBase64) {
+        try {
+            const kemPublicKey = fromBase64(kemPublicKeyBase64);
+            const signaturePublicKey = fromBase64(signaturePublicKeyBase64);
+            const certificate = fromBase64(certificateBase64);
+            if (kemPublicKey.length !== 1184 || signaturePublicKey.length !== 1952 || certificate.length !== 3309) {
+                return false;
+            }
+            return ml_dsa65.verify(
+                certificate,
+                encoder.encode(KEM_CERT_CONTEXT + kemPublicKeyBase64),
+                signaturePublicKey
+            );
+        } catch {
+            return false;
+        }
     }
 
     async function deriveWrappingKey(sharedSecret, salt) {
@@ -213,8 +262,15 @@ const cryptoState = (() => {
             throw new Error("Invalid message recipient set");
         }
 
-        for (const [userId, publicKeyBase64] of recipientEntries) {
-            const { cipherText, sharedSecret } = ml_kem768.encapsulate(fromBase64(publicKeyBase64));
+        for (const [userId, recipient] of recipientEntries) {
+            if (!recipient || !verifyKemCertificate(
+                recipient.publicKey,
+                recipient.signaturePublicKey,
+                recipient.kemPublicKeySignature
+            )) {
+                throw new Error("Recipient " + userId + " has an unauthenticated ML-KEM public key");
+            }
+            const { cipherText, sharedSecret } = ml_kem768.encapsulate(fromBase64(recipient.publicKey));
             const salt = crypto.getRandomValues(new Uint8Array(32));
             const wrapNonce = crypto.getRandomValues(new Uint8Array(12));
             const wrappingKey = await deriveWrappingKey(sharedSecret, salt);
@@ -319,6 +375,7 @@ const cryptoState = (() => {
         encryptMessage,
         decryptMessage,
         verifyMessage,
+        verifyKemCertificate,
         trustIdentity,
         isTrustedIdentity,
         setKeys,
