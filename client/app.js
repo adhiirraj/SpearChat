@@ -66,7 +66,8 @@ const app = {
                             userId: message.userId,
                             username: message.username,
                             publicKey: message.publicKey,
-                            signaturePublicKey: message.signaturePublicKey
+                            signaturePublicKey: message.signaturePublicKey,
+                            kemPublicKeySignature: message.kemPublicKeySignature
                         };
                         app.pkCache[message.username.toLowerCase()] = result;
                         resolver.resolve(result);
@@ -128,7 +129,8 @@ const app = {
                 auth.unlockPassword,
                 {
                     kemPublicKey: message.publicKey || "",
-                    signaturePublicKey: message.signaturePublicKey || ""
+                    signaturePublicKey: message.signaturePublicKey || "",
+                    kemPublicKeySignature: message.kemPublicKeySignature || ""
                 }
             );
             auth.unlockPassword = null;
@@ -140,7 +142,8 @@ const app = {
             app.ws.send(JSON.stringify({
                 type: "register_keys",
                 publicKey: bundle.kemPublicKeyBase64,
-                signaturePublicKey: bundle.signaturePublicKeyBase64
+                signaturePublicKey: bundle.signaturePublicKeyBase64,
+                kemPublicKeySignature: bundle.kemPublicKeySignatureBase64
             }));
             ui.showFingerprint(await window.cryptoState.fingerprint(bundle.signaturePublicKeyBase64));
             ui.showStatus("Keys unlocked in this browser. Export an encrypted backup before changing devices.", false);

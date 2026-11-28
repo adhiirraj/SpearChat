@@ -177,6 +177,7 @@ async def handler(websocket):
                     "username": user["username"],
                     "publicKey": user["public_key"] or "",
                     "signaturePublicKey": user["signature_public_key"] or "",
+                    "kemPublicKeySignature": user["public_key_signature"] or "",
                 }))
                 continue
 
@@ -187,10 +188,13 @@ async def handler(websocket):
             if msg_type == "register_keys":
                 kem_key = data.get("publicKey")
                 signature_key = data.get("signaturePublicKey")
-                if not _decode_b64_length(kem_key, 1184) or not _decode_b64_length(signature_key, 1952):
-                    await websocket.send(json.dumps({"type": "error", "error": "Invalid ML-KEM-768 or ML-DSA-65 public key"}))
+                kem_key_signature = data.get("kemPublicKeySignature")
+                if (not _decode_b64_length(kem_key, 1184) or
+                    not _decode_b64_length(signature_key, 1952) or
+                    not _decode_b64_length(kem_key_signature, 3309)):
+                    await websocket.send(json.dumps({"type": "error", "error": "Invalid ML-KEM-768 key, ML-DSA-65 key, or KEM identity certificate"}))
                     continue
-                db.update_public_keys(user_id, kem_key, signature_key)
+                db.update_public_keys(user_id, kem_key, signature_key, kem_key_signature)
                 await websocket.send(json.dumps({"type": "keys_registered"}))
                 continue
 
@@ -220,7 +224,8 @@ async def handler(websocket):
                     if not isinstance(username, str):
                         raise ValueError("Invalid room member")
                     member = db.fetch_user_by_username(username.strip().lower())
-                    if not member or not member["public_key"] or not member["signature_public_key"]:
+                    if (not member or not member["public_key"] or
+                        not member["signature_public_key"] or not member["public_key_signature"]):
                         raise ValueError("Every room member must have an ML-KEM and ML-DSA key registered")
                     member_ids.append(member["id"])
                 room_id = db.create_room(name.strip(), user_id, member_ids)

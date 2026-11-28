@@ -13,6 +13,10 @@ const chat = {
         try {
             const peer = await app.getRecipientPublicKey(username);
             chat.activeRecipientId = peer.userId;
+            const trusted = window.cryptoState.isTrustedIdentity(peer.username, peer.signaturePublicKey);
+            const fingerprint = await window.cryptoState.fingerprint(peer.signaturePublicKey);
+            ui.showPeerFingerprint(peer.username, fingerprint, !trusted, peer.signaturePublicKey);
+            if (!trusted) ui.showStatus("First contact: compare this signing-key fingerprint through a separate trusted channel, then explicitly trust it.", true);
         } catch (error) {
             ui.showStatus(error.message, true);
         }
@@ -67,8 +71,22 @@ const chat = {
                 const members = await app.getRoomMembers(chat.activeRoomId);
                 const recipients = {};
                 for (const member of members) {
-                    if (!member.public_key) throw new Error(member.username + " has not registered an ML-KEM key");
-                    recipients[String(member.id)] = member.public_key;
+                    if (!member.public_key || !member.signature_public_key) {
+                        throw new Error(member.username + " has not registered ML-KEM / ML-DSA keys");
+                    }
+                    if (member.id !== auth.userId) {
+                        const trusted = window.cryptoState.isTrustedIdentity(member.username, member.signature_public_key);
+                        if (!trusted) {
+                            const fp = await window.cryptoState.fingerprint(member.signature_public_key);
+                            ui.showPeerFingerprint(member.username, fp, true, member.signature_public_key);
+                            throw new Error("Verify and explicitly trust " + member.username + "'s signing-key fingerprint before sending to this room.");
+                        }
+                    }
+                    recipients[String(member.id)] = {
+                        publicKey: member.public_key,
+                        signaturePublicKey: member.signature_public_key,
+                        kemPublicKeySignature: member.public_key_signature
+                    };
                 }
                 encrypted = await window.cryptoState.encryptMessage(
                     plaintext, recipients, auth.userId, null, chat.activeRoomId
@@ -81,9 +99,22 @@ const chat = {
             } else if (chat.activeRecipient) {
                 const peer = await app.getRecipientPublicKey(chat.activeRecipient);
                 chat.activeRecipientId = peer.userId;
+                if (!window.cryptoState.isTrustedIdentity(peer.username, peer.signaturePublicKey)) {
+                    const fp = await window.cryptoState.fingerprint(peer.signaturePublicKey);
+                    ui.showPeerFingerprint(peer.username, fp, true, peer.signaturePublicKey);
+                    throw new Error("Verify and explicitly trust this contact's signing-key fingerprint before sending.");
+                }
                 const recipients = {
-                    [String(auth.userId)]: app.myKeys.kemPublicKeyBase64,
-                    [String(peer.userId)]: peer.publicKey
+                    [String(auth.userId)]: {
+                        publicKey: app.myKeys.kemPublicKeyBase64,
+                        signaturePublicKey: app.myKeys.signaturePublicKeyBase64,
+                        kemPublicKeySignature: app.myKeys.kemPublicKeySignatureBase64
+                    },
+                    [String(peer.userId)]: {
+                        publicKey: peer.publicKey,
+                        signaturePublicKey: peer.signaturePublicKey,
+                        kemPublicKeySignature: peer.kemPublicKeySignature
+                    }
                 };
                 encrypted = await window.cryptoState.encryptMessage(
                     plaintext, recipients, auth.userId, peer.userId, null
@@ -102,7 +133,7 @@ const chat = {
         }
     },
 
-    receive: async (message) => {
+    receive: async (message, forceDisplay = false) => {
         try {
             await window.cryptoState.verifyMessage(
                 message,
@@ -116,22 +147,29 @@ const chat = {
                     message.senderId === auth.userId && message.recipientId === chat.activeRecipientId
                 )) ||
                 (message.type === "room" && Number(message.roomId) === Number(chat.activeRoomId));
-            if (isActive) {
+            if (isActive || forceDisplay) {
                 ui.appendMessage(message.sender, plaintext, message.timestamp, "text", message.senderId === auth.userId);
                 ui.hideTypingIndicator();
             } else {
                 ui.showStatus("New encrypted message from " + message.sender + ". Open the conversation to view it.", false);
             }
         } catch (error) {
+            if (message.senderSignaturePublicKey) {
+                try {
+                    const fingerprint = await window.cryptoState.fingerprint(message.senderSignaturePublicKey);
+                    const trusted = window.cryptoState.isTrustedIdentity(message.sender, message.senderSignaturePublicKey);
+                    ui.showPeerFingerprint(message.sender, fingerprint, !trusted, message.senderSignaturePublicKey);
+                } catch {}
+            }
             ui.appendMessage("SECURITY", "Message hidden: " + error.message, message.timestamp, "text", false);
-            ui.showStatus("Message authenticity or key verification failed. Do not trust this message until the sender's fingerprint is verified.", true);
+            ui.showStatus("Message authenticity or key verification failed. Compare the sender's fingerprint out of band and explicitly trust it before retrying.", true);
         }
     },
 
     renderHistory: async (messages) => {
         ui.clearMessages();
         for (const message of messages) {
-            await chat.receive(message);
+            await chat.receive(message, true);
         }
     }
 };

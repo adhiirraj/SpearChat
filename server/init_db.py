@@ -19,6 +19,7 @@ def init_db():
             argon2_hash TEXT NOT NULL,
             public_key TEXT,
             signature_public_key TEXT NOT NULL DEFAULT '',
+            public_key_signature TEXT NOT NULL DEFAULT '',
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         )
     """)
@@ -67,6 +68,8 @@ def init_db():
     user_columns = {row[1] for row in cursor.execute("PRAGMA table_info(Users)").fetchall()}
     if "signature_public_key" not in user_columns:
         cursor.execute("ALTER TABLE Users ADD COLUMN signature_public_key TEXT NOT NULL DEFAULT ''")
+    if "public_key_signature" not in user_columns:
+        cursor.execute("ALTER TABLE Users ADD COLUMN public_key_signature TEXT NOT NULL DEFAULT ''")
 
     message_columns = {row[1] for row in cursor.execute("PRAGMA table_info(Messages)").fetchall()}
     if "envelopes" not in message_columns:

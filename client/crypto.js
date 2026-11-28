@@ -1,12 +1,13 @@
-import { ml_kem768 } from "https://esm.sh/@noble/post-quantum@0.7.1/ml-kem.js";
-import { ml_dsa65 } from "https://esm.sh/@noble/post-quantum@0.7.1/ml-dsa.js";
+import { ml_kem768 } from "@noble/post-quantum/ml-kem.js";
+import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
 
 const cryptoState = (() => {
     const encoder = new TextEncoder();
     const decoder = new TextDecoder();
-    const STORAGE_PREFIX = "spearchat.keys.v2.";
+    const STORAGE_PREFIX = "spearchat.keys.v3.";
     const TRUST_PREFIX = "spearchat.trusted-signing-keys.v1.";
     const KDF_ITERATIONS = 600000;
+    const KEM_CERT_CONTEXT = "SpearChat ML-KEM-768 identity key v1:";
 
     function toBase64(input) {
         const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
@@ -18,7 +19,7 @@ const cryptoState = (() => {
     }
 
     function fromBase64(value) {
-        if (typeof value !== "string" || value.length > 20000) throw new Error("Invalid encoded key material");
+        if (typeof value !== "string" || value.length > 100000) throw new Error("Invalid encoded key material");
         const binary = atob(value);
         const bytes = new Uint8Array(binary.length);
         for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
@@ -69,11 +70,12 @@ const cryptoState = (() => {
             kemPublicKey: toBase64(keyBundle.kemPublicKey),
             kemSecretKey: toBase64(keyBundle.kemSecretKey),
             signaturePublicKey: toBase64(keyBundle.signaturePublicKey),
-            signatureSecretKey: toBase64(keyBundle.signatureSecretKey)
+            signatureSecretKey: toBase64(keyBundle.signatureSecretKey),
+            kemPublicKeySignature: toBase64(keyBundle.kemPublicKeySignature)
         }));
         const encrypted = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, storageKey, plaintext);
         return {
-            format: "spearchat-key-backup-v2",
+            format: "spearchat-key-backup-v3",
             username,
             kdf: "PBKDF2-SHA256",
             iterations: KDF_ITERATIONS,
@@ -84,7 +86,7 @@ const cryptoState = (() => {
     }
 
     async function decryptBundle(record, password) {
-        if (!record || record.format !== "spearchat-key-backup-v2" ||
+        if (!record || record.format !== "spearchat-key-backup-v3" ||
             record.kdf !== "PBKDF2-SHA256" ||
             !Number.isInteger(record.iterations) ||
             record.iterations < 600000 || record.iterations > 2000000) {
@@ -98,19 +100,28 @@ const cryptoState = (() => {
                 storageKey,
                 fromBase64(record.ciphertext)
             );
-        } catch {
-            throw new Error("Could not unlock your private keys. Check your password or restore the correct backup.");
+        } catch (error) {
+            throw new Error("Could not unlock your private keys. Check your password or restore the correct backup. (" + error.message + ")");
         }
         const decoded = JSON.parse(decoder.decode(plaintext));
         const bundle = {
             kemPublicKey: fromBase64(decoded.kemPublicKey),
             kemSecretKey: fromBase64(decoded.kemSecretKey),
             signaturePublicKey: fromBase64(decoded.signaturePublicKey),
-            signatureSecretKey: fromBase64(decoded.signatureSecretKey)
+            signatureSecretKey: fromBase64(decoded.signatureSecretKey),
+            kemPublicKeySignature: fromBase64(decoded.kemPublicKeySignature)
         };
         if (bundle.kemPublicKey.length !== 1184 || bundle.kemSecretKey.length !== 2400 ||
-            bundle.signaturePublicKey.length !== 1952 || bundle.signatureSecretKey.length !== 4032) {
+            bundle.signaturePublicKey.length !== 1952 || bundle.signatureSecretKey.length !== 4032 ||
+            bundle.kemPublicKeySignature.length !== 3309) {
             throw new Error("Key backup has unexpected ML-KEM / ML-DSA key lengths");
+        }
+        if (!verifyKemCertificate(
+            toBase64(bundle.kemPublicKey),
+            toBase64(bundle.signaturePublicKey),
+            toBase64(bundle.kemPublicKeySignature)
+        )) {
+            throw new Error("Your encrypted backup contains an invalid ML-KEM identity certificate");
         }
         return bundle;
     }
@@ -133,11 +144,17 @@ const cryptoState = (() => {
             }
             const kem = ml_kem768.keygen();
             const signature = ml_dsa65.keygen();
+            const kemPublicKeyBase64 = toBase64(kem.publicKey);
+            const kemPublicKeySignature = ml_dsa65.sign(
+                encoder.encode(KEM_CERT_CONTEXT + kemPublicKeyBase64),
+                signature.secretKey
+            );
             bundle = {
                 kemPublicKey: kem.publicKey,
                 kemSecretKey: kem.secretKey,
                 signaturePublicKey: signature.publicKey,
-                signatureSecretKey: signature.secretKey
+                signatureSecretKey: signature.secretKey,
+                kemPublicKeySignature
             };
             const record = await encryptBundle(username.toLowerCase(), password, bundle);
             localStorage.setItem(storageKey, JSON.stringify(record));
@@ -145,6 +162,7 @@ const cryptoState = (() => {
 
         const kemPublicKey = toBase64(bundle.kemPublicKey);
         const signaturePublicKey = toBase64(bundle.signaturePublicKey);
+        const kemPublicKeySignature = toBase64(bundle.kemPublicKeySignature);
         const remoteKemLength = remoteKeys.kemPublicKey ? fromBase64(remoteKeys.kemPublicKey).length : 0;
         const remoteSignatureLength = remoteKeys.signaturePublicKey ? fromBase64(remoteKeys.signaturePublicKey).length : 0;
         if (remoteKemLength === 1184 && remoteKeys.kemPublicKey !== kemPublicKey) {
@@ -153,10 +171,23 @@ const cryptoState = (() => {
         if (remoteSignatureLength === 1952 && remoteKeys.signaturePublicKey !== signaturePublicKey) {
             throw new Error("Your local ML-DSA key does not match the server identity. Login stopped to prevent silent key replacement.");
         }
+        if (remoteKemLength === 1184) {
+            if (!remoteKeys.kemPublicKeySignature || !verifyKemCertificate(
+                remoteKeys.kemPublicKey,
+                remoteKeys.signaturePublicKey,
+                remoteKeys.kemPublicKeySignature
+            )) {
+                throw new Error("The server's ML-KEM key is not authenticated by its pinned ML-DSA identity. Login stopped.");
+            }
+            if (remoteKeys.kemPublicKeySignature !== kemPublicKeySignature) {
+                throw new Error("Your local ML-KEM certificate does not match the server identity.");
+            }
+        }
 
         return {
             ...bundle,
             kemPublicKeyBase64: kemPublicKey,
+            kemPublicKeySignatureBase64: kemPublicKeySignature,
             signaturePublicKeyBase64: signaturePublicKey
         };
     }
@@ -167,7 +198,7 @@ const cryptoState = (() => {
         if (record.username !== username.trim().toLowerCase()) {
             throw new Error("This encrypted key backup belongs to a different username");
         }
-        if (record.format !== "spearchat-key-backup-v2") throw new Error("Unsupported key backup format");
+        if (record.format !== "spearchat-key-backup-v3") throw new Error("Unsupported key backup format");
         localStorage.setItem(STORAGE_PREFIX + record.username, JSON.stringify(record));
     }
 
@@ -181,6 +212,24 @@ const cryptoState = (() => {
         link.download = "spearchat-" + username.toLowerCase() + "-key-backup.json";
         link.click();
         URL.revokeObjectURL(url);
+    }
+
+    function verifyKemCertificate(kemPublicKeyBase64, signaturePublicKeyBase64, certificateBase64) {
+        try {
+            const kemPublicKey = fromBase64(kemPublicKeyBase64);
+            const signaturePublicKey = fromBase64(signaturePublicKeyBase64);
+            const certificate = fromBase64(certificateBase64);
+            if (kemPublicKey.length !== 1184 || signaturePublicKey.length !== 1952 || certificate.length !== 3309) {
+                return false;
+            }
+            return ml_dsa65.verify(
+                certificate,
+                encoder.encode(KEM_CERT_CONTEXT + kemPublicKeyBase64),
+                signaturePublicKey
+            );
+        } catch {
+            return false;
+        }
     }
 
     async function deriveWrappingKey(sharedSecret, salt) {
@@ -213,8 +262,15 @@ const cryptoState = (() => {
             throw new Error("Invalid message recipient set");
         }
 
-        for (const [userId, publicKeyBase64] of recipientEntries) {
-            const { cipherText, sharedSecret } = ml_kem768.encapsulate(fromBase64(publicKeyBase64));
+        for (const [userId, recipient] of recipientEntries) {
+            if (!recipient || !verifyKemCertificate(
+                recipient.publicKey,
+                recipient.signaturePublicKey,
+                recipient.kemPublicKeySignature
+            )) {
+                throw new Error("Recipient " + userId + " has an unauthenticated ML-KEM public key");
+            }
+            const { cipherText, sharedSecret } = ml_kem768.encapsulate(fromBase64(recipient.publicKey));
             const salt = crypto.getRandomValues(new Uint8Array(32));
             const wrapNonce = crypto.getRandomValues(new Uint8Array(12));
             const wrappingKey = await deriveWrappingKey(sharedSecret, salt);
@@ -243,22 +299,34 @@ const cryptoState = (() => {
         return { ...unsigned, signature: toBase64(signature) };
     }
 
-    function trustIdentity(username, signaturePublicKeyBase64) {
+    function isTrustedIdentity(username, signaturePublicKeyBase64) {
         const trusted = JSON.parse(localStorage.getItem(TRUST_PREFIX + "map") || "{}");
         const normalized = String(username).toLowerCase();
         const previous = trusted[normalized];
         if (previous && previous !== signaturePublicKeyBase64) {
             throw new Error("The identity-signing key for " + normalized + " changed. Stop and verify the new fingerprint out of band.");
         }
+        return previous === signaturePublicKeyBase64;
+    }
+
+    function trustIdentity(username, signaturePublicKeyBase64) {
+        const trusted = JSON.parse(localStorage.getItem(TRUST_PREFIX + "map") || "{}");
+        const normalized = String(username).toLowerCase();
+        const previous = trusted[normalized];
+        if (previous && previous !== signaturePublicKeyBase64) {
+            throw new Error("The identity-signing key for " + normalized + " changed. Do not replace it without a separate identity-verification procedure.");
+        }
         if (!previous) {
             trusted[normalized] = signaturePublicKeyBase64;
             localStorage.setItem(TRUST_PREFIX + "map", JSON.stringify(trusted));
         }
-        return !previous;
+        return true;
     }
 
     async function verifyMessage(message, signaturePublicKeyBase64, senderUsername) {
-        trustIdentity(senderUsername, signaturePublicKeyBase64);
+        if (!isTrustedIdentity(senderUsername, signaturePublicKeyBase64)) {
+            throw new Error("Unverified identity key. Compare the displayed fingerprint out of band, then explicitly trust the key before reading this message.");
+        }
         const valid = ml_dsa65.verify(
             fromBase64(message.signature),
             encoder.encode(canonicalMessage(message)),
@@ -307,7 +375,9 @@ const cryptoState = (() => {
         encryptMessage,
         decryptMessage,
         verifyMessage,
+        verifyKemCertificate,
         trustIdentity,
+        isTrustedIdentity,
         setKeys,
         fingerprint,
         toBase64,

@@ -26,7 +26,7 @@ def _token_digest(token):
 
 def add_user(username, password_hash, public_key=""):
     cursor.execute(
-        "INSERT INTO Users (username, argon2_hash, public_key, signature_public_key) VALUES (?, ?, ?, '')",
+        "INSERT INTO Users (username, argon2_hash, public_key, signature_public_key, public_key_signature) VALUES (?, ?, ?, '', '')",
         (username, password_hash, public_key),
     )
     connection.commit()
@@ -77,21 +77,23 @@ def fetch_user_by_id(user_id):
     return _dict(cursor.fetchone())
 
 
-def update_public_keys(user_id, kem_public_key, signature_public_key):
+def update_public_keys(user_id, kem_public_key, signature_public_key, public_key_signature):
     if not isinstance(kem_public_key, str) or len(kem_public_key) > 5000:
         raise ValueError("Invalid ML-KEM public key")
     if not isinstance(signature_public_key, str) or len(signature_public_key) > 5000:
         raise ValueError("Invalid ML-DSA public key")
+    if not isinstance(public_key_signature, str) or len(public_key_signature) > 5000:
+        raise ValueError("Invalid ML-KEM identity certificate")
     cursor.execute(
-        "UPDATE Users SET public_key = ?, signature_public_key = ? WHERE id = ?",
-        (kem_public_key, signature_public_key, user_id),
+        "UPDATE Users SET public_key = ?, signature_public_key = ?, public_key_signature = ? WHERE id = ?",
+        (kem_public_key, signature_public_key, public_key_signature, user_id),
     )
     connection.commit()
 
 
 def fetch_public_keys(username):
     cursor.execute(
-        "SELECT id, username, public_key, signature_public_key FROM Users WHERE username = ?",
+        "SELECT id, username, public_key, signature_public_key, public_key_signature FROM Users WHERE username = ?",
         (username,),
     )
     return _dict(cursor.fetchone())
@@ -100,7 +102,7 @@ def fetch_public_keys(username):
 def fetch_all_users(exclude_id):
     cursor.execute(
         """
-        SELECT id, username, public_key, signature_public_key
+        SELECT id, username, public_key, signature_public_key, public_key_signature
         FROM Users WHERE id != ? ORDER BY username
         """,
         (exclude_id,),
@@ -143,7 +145,7 @@ def is_room_member(user_id, room_id):
 def fetch_room_members(room_id):
     cursor.execute(
         """
-        SELECT u.id, u.username, u.public_key, u.signature_public_key
+        SELECT u.id, u.username, u.public_key, u.signature_public_key, u.public_key_signature
         FROM Users u JOIN Memberships m ON m.user_id = u.id
         WHERE m.room_id = ? ORDER BY u.username
         """,

@@ -52,8 +52,13 @@ const auth = {
         const fileInput = document.getElementById("key-backup-file");
         const username = document.getElementById("username").value.trim().toLowerCase();
         const file = fileInput.files && fileInput.files[0];
-        if (!username || !file) {
-            ui.showError("Enter your username and choose your encrypted backup file.");
+        if (!file) {
+            fileInput.click();
+            return;
+        }
+        if (!username) {
+            ui.showError("Enter your username before importing a key backup.");
+            fileInput.value = "";
             return;
         }
         try {
@@ -62,6 +67,13 @@ const auth = {
             fileInput.value = "";
         } catch (error) {
             ui.showError(error.message);
+            fileInput.value = "";
         }
     }
 };
+
+
+document.addEventListener("DOMContentLoaded", () => {
+    const backupFile = document.getElementById("key-backup-file");
+    if (backupFile) backupFile.addEventListener("change", auth.importBackup);
+});
