@@ -243,22 +243,34 @@ const cryptoState = (() => {
         return { ...unsigned, signature: toBase64(signature) };
     }
 
-    function trustIdentity(username, signaturePublicKeyBase64) {
+    function isTrustedIdentity(username, signaturePublicKeyBase64) {
         const trusted = JSON.parse(localStorage.getItem(TRUST_PREFIX + "map") || "{}");
         const normalized = String(username).toLowerCase();
         const previous = trusted[normalized];
         if (previous && previous !== signaturePublicKeyBase64) {
             throw new Error("The identity-signing key for " + normalized + " changed. Stop and verify the new fingerprint out of band.");
         }
+        return previous === signaturePublicKeyBase64;
+    }
+
+    function trustIdentity(username, signaturePublicKeyBase64) {
+        const trusted = JSON.parse(localStorage.getItem(TRUST_PREFIX + "map") || "{}");
+        const normalized = String(username).toLowerCase();
+        const previous = trusted[normalized];
+        if (previous && previous !== signaturePublicKeyBase64) {
+            throw new Error("The identity-signing key for " + normalized + " changed. Do not replace it without a separate identity-verification procedure.");
+        }
         if (!previous) {
             trusted[normalized] = signaturePublicKeyBase64;
             localStorage.setItem(TRUST_PREFIX + "map", JSON.stringify(trusted));
         }
-        return !previous;
+        return true;
     }
 
     async function verifyMessage(message, signaturePublicKeyBase64, senderUsername) {
-        trustIdentity(senderUsername, signaturePublicKeyBase64);
+        if (!isTrustedIdentity(senderUsername, signaturePublicKeyBase64)) {
+            throw new Error("Unverified identity key. Compare the displayed fingerprint out of band, then explicitly trust the key before reading this message.");
+        }
         const valid = ml_dsa65.verify(
             fromBase64(message.signature),
             encoder.encode(canonicalMessage(message)),
@@ -308,6 +320,7 @@ const cryptoState = (() => {
         decryptMessage,
         verifyMessage,
         trustIdentity,
+        isTrustedIdentity,
         setKeys,
         fingerprint,
         toBase64,
