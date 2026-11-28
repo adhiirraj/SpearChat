@@ -53,3 +53,6 @@ jobs:
 
       - name: Test ML-KEM and ML-DSA primitives
         run: node tests/crypto-roundtrip.mjs
+
+      - name: Test browser key storage and encrypted messaging flow
+        run: node tests/crypto-integration.mjs
