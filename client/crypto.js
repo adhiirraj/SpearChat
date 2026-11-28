@@ -243,17 +243,22 @@ const cryptoState = (() => {
         return { ...unsigned, signature: toBase64(signature) };
     }
 
-    async function verifyMessage(message, signaturePublicKeyBase64, senderUsername) {
+    function trustIdentity(username, signaturePublicKeyBase64) {
         const trusted = JSON.parse(localStorage.getItem(TRUST_PREFIX + "map") || "{}");
-        const current = signaturePublicKeyBase64;
-        const previous = trusted[String(senderUsername).toLowerCase()];
-        if (previous && previous !== current) {
-            throw new Error("The sender's identity-signing key has changed. Verify their fingerprint out of band.");
+        const normalized = String(username).toLowerCase();
+        const previous = trusted[normalized];
+        if (previous && previous !== signaturePublicKeyBase64) {
+            throw new Error("The identity-signing key for " + normalized + " changed. Stop and verify the new fingerprint out of band.");
         }
         if (!previous) {
-            trusted[String(senderUsername).toLowerCase()] = current;
+            trusted[normalized] = signaturePublicKeyBase64;
             localStorage.setItem(TRUST_PREFIX + "map", JSON.stringify(trusted));
         }
+        return !previous;
+    }
+
+    async function verifyMessage(message, signaturePublicKeyBase64, senderUsername) {
+        trustIdentity(senderUsername, signaturePublicKeyBase64);
         const valid = ml_dsa65.verify(
             fromBase64(message.signature),
             encoder.encode(canonicalMessage(message)),
@@ -302,6 +307,7 @@ const cryptoState = (() => {
         encryptMessage,
         decryptMessage,
         verifyMessage,
+        trustIdentity,
         setKeys,
         fingerprint,
         toBase64,
