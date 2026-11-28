@@ -196,7 +196,9 @@ def _message_rows(query, args):
 def fetch_dm_messages(user_id, other_user_id, limit=100):
     query = """
         SELECT m.*, sender.username AS sender_username,
-               sender.signature_public_key AS sender_signature_public_key
+               sender.signature_public_key AS sender_signature_public_key,
+               sender.public_key AS sender_public_key,
+               sender.public_key_signature AS sender_public_key_signature
         FROM Messages m JOIN Users sender ON sender.id = m.sender_id
         WHERE m.room_id IS NULL
           AND ((m.sender_id = ? AND m.recipient_id = ?)
@@ -212,7 +214,9 @@ def fetch_dm_messages(user_id, other_user_id, limit=100):
 def fetch_room_messages(room_id, limit=100):
     query = """
         SELECT m.*, sender.username AS sender_username,
-               sender.signature_public_key AS sender_signature_public_key
+               sender.signature_public_key AS sender_signature_public_key,
+               sender.public_key AS sender_public_key,
+               sender.public_key_signature AS sender_public_key_signature
         FROM Messages m JOIN Users sender ON sender.id = m.sender_id
         WHERE m.room_id = ? ORDER BY m.id DESC LIMIT ?
     """
