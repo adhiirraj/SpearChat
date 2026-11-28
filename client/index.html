@@ -23,6 +23,8 @@
                     <input type="password" id="password" placeholder="PASSWORD" required>
                     <div id="auth-error" class="hidden"></div>
                     <button type="submit" id="auth-submit-btn">LOGIN</button>
+                    <button type="button" id="import-key-backup" onclick="auth.importBackup()">IMPORT ENCRYPTED KEY BACKUP</button>
+                    <input id="key-backup-file" type="file" accept=".json,application/json">
                 </form>
             </div>
         </div>
@@ -46,7 +48,8 @@
                     <!-- populated by JS -->
                 </div>
                 
-                <button id="new-conv">+ NEW CONVERSATION</button>
+                <button id="new-conv">+ CREATE ENCRYPTED ROOM</button>
+                <button id="export-key-backup" type="button">EXPORT ENCRYPTED KEY BACKUP</button>
             </div>
             
             <!-- Center Panel: Chat -->
@@ -54,6 +57,9 @@
                 <div id="chat-header">
                     <h2 id="active-chat-name">SELECT A CONVERSATION</h2>
                     <span id="active-chat-members"></span>
+                    <span id="connection-status">CONNECTING</span>
+                    <span id="identity-fingerprint"></span>
+                    <div id="app-status" class="hidden" role="status"></div>
                 </div>
                 
                 <div id="messages">
@@ -92,7 +98,7 @@
     
 
     <script src="ui.js"></script>
-    <script src="crypto.js"></script>
+    <script type="module" src="crypto.js"></script>
     <script src="auth.js"></script>
     <script src="chat.js"></script>
     <script src="app.js"></script>
