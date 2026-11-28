@@ -1,4 +1,6 @@
 const ui = {
+    statusTimer: null,
+
     switchAuthTab: (tabName) => {
         document.querySelectorAll(".auth-tabs button").forEach(button => button.classList.remove("active"));
         document.getElementById("tab-" + tabName).classList.add("active");
@@ -19,9 +21,24 @@ const ui = {
     showStatus: (message, isError = false) => {
         const element = document.getElementById("app-status");
         if (!element) return;
+        clearTimeout(ui.statusTimer);
         element.textContent = message;
         element.dataset.error = isError ? "true" : "false";
         element.classList.remove("hidden");
+
+        // Status is a transient notice, not a permanent chat-header banner.
+        // Security failures remain visible on the affected message itself.
+        ui.statusTimer = setTimeout(ui.clearStatus, isError ? 8000 : 5000);
+    },
+
+    clearStatus: () => {
+        clearTimeout(ui.statusTimer);
+        ui.statusTimer = null;
+        const element = document.getElementById("app-status");
+        if (!element) return;
+        element.textContent = "";
+        element.classList.add("hidden");
+        delete element.dataset.error;
     },
 
     showFingerprint: (fingerprint) => {
@@ -105,8 +122,7 @@ const ui = {
         const fingerprint = document.getElementById("identity-fingerprint");
         if (fingerprint) fingerprint.textContent = "";
         ui.clearMessages();
-        const status = document.getElementById("app-status");
-        if (status) status.classList.add("hidden");
+        ui.clearStatus();
     },
 
     clearMessages: () => {
