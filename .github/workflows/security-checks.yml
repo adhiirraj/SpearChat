@@ -44,5 +44,12 @@ jobs:
       - name: Test server, auth, persistence, and routing
         run: python -m unittest discover -s tests -v
 
+      - name: Check browser JavaScript syntax
+        run: |
+          node --check client/app.js
+          node --check client/auth.js
+          node --check client/chat.js
+          node --check client/ui.js
+
       - name: Test ML-KEM and ML-DSA primitives
         run: node tests/crypto-roundtrip.mjs
