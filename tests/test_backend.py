@@ -30,7 +30,7 @@ class FakeWebSocket:
 
 class SpearChatBackendTests(unittest.IsolatedAsyncioTestCase):
     def create_user(self, suffix):
-        username = "test_" + suffix + "_" + uuid.uuid4().hex[:6]
+        username = "u_" + suffix[:5] + "_" + uuid.uuid4().hex[:6]
         password = "a long test password " + uuid.uuid4().hex
         result = auth.register(username, password)
         self.assertIn("success", result)
