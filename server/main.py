@@ -5,10 +5,39 @@ import auth
 import router
 import db
 import init_db
+import os
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Thread
+from urllib.parse import urlparse
 
 init_db.init_db()
 
 connected = {}
+
+PORT = int(os.environ.get("PORT", "8765"))
+HOST = os.environ.get("HOST", "0.0.0.0")
+
+
+class HealthHandler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        if urlparse(self.path).path not in ("/", "/health", "/healthz"):
+            self.send_error(404)
+            return
+        body = b"SpearChat is running"
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, format, *args):
+        return
+
+
+def start_health_server():
+    server = ThreadingHTTPServer((HOST, PORT), HealthHandler)
+    Thread(target=server.serve_forever, daemon=True).start()
+
 
 async def handler(websocket):
     user_id = None
@@ -71,7 +100,8 @@ async def handler(websocket):
             del connected[user_id]
 
 async def main():
-    async with websockets.serve(handler, "0.0.0.0", 8765):
+    start_health_server()
+    async with websockets.serve(handler, HOST, PORT, ping_interval=20, ping_timeout=20, max_size=2**20):
         await asyncio.Future()
 
 if __name__ == "__main__":
