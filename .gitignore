@@ -26,3 +26,7 @@ pyvenv.cfg
 # OS files
 .DS_Store
 Thumbs.db
+# Never commit live or local SQLite databases
+*.db
+*.sqlite
+*.sqlite3
