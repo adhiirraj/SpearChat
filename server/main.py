@@ -10,16 +10,11 @@ from urllib.parse import urlparse
 import websockets
 from websockets.legacy.server import serve
 
-from dotenv import load_dotenv
+from env_loader import load_project_env
 
-# Neon CLI writes managed environment variables to .env (when present),
-# otherwise .env.local. Render-provided environment variables always win.
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-ENV_FILE = PROJECT_ROOT / ".env"
-if not ENV_FILE.is_file():
-    ENV_FILE = PROJECT_ROOT / ".env.local"
-if ENV_FILE.is_file():
-    load_dotenv(ENV_FILE, override=False)
+# Load Neon CLI's .env / .env.local before importing the database backend.
+# Render-provided environment variables take precedence over local files.
+load_project_env(Path(__file__).resolve().parent.parent)
 
 
 import auth
