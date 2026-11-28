@@ -6,37 +6,55 @@ import router
 import db
 import init_db
 import os
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from threading import Thread
+import mimetypes
+from pathlib import Path
+from http import HTTPStatus
 from urllib.parse import urlparse
+from websockets.legacy.server import serve
 
 init_db.init_db()
 
 connected = {}
 
-PORT = int(os.environ.get("PORT", "8765"))
-HOST = os.environ.get("HOST", "0.0.0.0")
+PORT = int(os.environ.get("PORT", "10000"))
+HOST = "0.0.0.0"
+CLIENT_DIR = Path(__file__).resolve().parent.parent / "client"
 
 
-class HealthHandler(BaseHTTPRequestHandler):
-    def do_GET(self):
-        if urlparse(self.path).path not in ("/", "/health", "/healthz"):
-            self.send_error(404)
-            return
+async def process_http_request(path, request_headers):
+    # WebSocket upgrades are handled by the WebSocket protocol handler.
+    if request_headers.get("Upgrade", "").lower() == "websocket":
+        return None
+
+    route = urlparse(path).path
+    if route in ("/health", "/healthz"):
         body = b"SpearChat is running"
-        self.send_response(200)
-        self.send_header("Content-Type", "text/plain; charset=utf-8")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+        return (
+            HTTPStatus.OK,
+            [("Content-Type", "text/plain; charset=utf-8"),
+             ("Content-Length", str(len(body)))],
+            body,
+        )
 
-    def log_message(self, format, *args):
-        return
+    relative = "index.html" if route in ("", "/") else route.lstrip("/")
+    target = (CLIENT_DIR / relative).resolve()
+    if target != CLIENT_DIR and CLIENT_DIR not in target.parents:
+        body = b"Not found"
+        return (HTTPStatus.NOT_FOUND, [("Content-Length", str(len(body)))], body)
 
+    if not target.is_file():
+        body = b"Not found"
+        return (HTTPStatus.NOT_FOUND, [("Content-Length", str(len(body)))], body)
 
-def start_health_server():
-    server = ThreadingHTTPServer((HOST, PORT), HealthHandler)
-    Thread(target=server.serve_forever, daemon=True).start()
+    body = target.read_bytes()
+    content_type = mimetypes.guess_type(str(target))[0] or "application/octet-stream"
+    return (
+        HTTPStatus.OK,
+        [("Content-Type", content_type),
+         ("Content-Length", str(len(body))),
+         ("Cache-Control", "no-cache" if target.name == "index.html" else "public, max-age=3600")],
+        body,
+    )
 
 
 async def handler(websocket):
@@ -101,7 +119,7 @@ async def handler(websocket):
 
 async def main():
     start_health_server()
-    async with websockets.serve(handler, HOST, PORT, ping_interval=20, ping_timeout=20, max_size=2**20):
+    async with serve(handler, HOST, PORT, process_request=process_http_request, ping_interval=20, ping_timeout=20, max_size=2**20):
         await asyncio.Future()
 
 if __name__ == "__main__":
