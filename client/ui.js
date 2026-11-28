@@ -1,163 +1,142 @@
 const ui = {
-    // --- Auth View ---
     switchAuthTab: (tabName) => {
-        document.querySelectorAll('.auth-tabs button').forEach((btn) => {
-            btn.classList.remove('active');
-        });
-        
-        document.getElementById(`tab-${tabName}`).classList.add('active');
-        document.getElementById('auth-submit-btn').textContent = tabName;
+        document.querySelectorAll(".auth-tabs button").forEach(button => button.classList.remove("active"));
+        document.getElementById("tab-" + tabName).classList.add("active");
+        document.getElementById("auth-submit-btn").textContent = tabName.toUpperCase();
         auth.mode = tabName;
+        document.getElementById("auth-error").classList.add("hidden");
     },
-    
+
     showError: (message) => {
-        const errorElement = document.getElementById('auth-error');
-        errorElement.textContent = message;
-        errorElement.classList.remove('hidden');
-    },
-    
-    showChat: (username) => {
-        document.getElementById('auth-view').classList.add('hidden');
-        document.getElementById('auth-view').classList.remove('active');
-        document.getElementById('chat-view').classList.remove('hidden');
-        document.getElementById('chat-view').classList.add('active');
+        const element = document.getElementById("auth-error");
+        if (element) {
+            element.textContent = message;
+            element.classList.remove("hidden");
+        }
+        ui.showStatus(message, true);
     },
 
-    // --- Sidebar Lists ---
+    showStatus: (message, isError = false) => {
+        const element = document.getElementById("app-status");
+        if (!element) return;
+        element.textContent = message;
+        element.dataset.error = isError ? "true" : "false";
+        element.classList.remove("hidden");
+    },
+
+    showFingerprint: (fingerprint) => {
+        const element = document.getElementById("identity-fingerprint");
+        if (element) element.textContent = "YOUR SIGNING KEY FINGERPRINT: " + fingerprint;
+    },
+
+    showChat: () => {
+        document.getElementById("auth-view").classList.add("hidden");
+        document.getElementById("auth-view").classList.remove("active");
+        document.getElementById("chat-view").classList.remove("hidden");
+        document.getElementById("chat-view").classList.add("active");
+    },
+
+    _addListItem: (section, title, subtitle, onClick, badge = "") => {
+        const item = document.createElement("button");
+        item.type = "button";
+        item.className = "list-item";
+        const avatar = document.createElement("span");
+        avatar.className = "avatar";
+        avatar.textContent = String(title).slice(0, 2).toUpperCase();
+        const info = document.createElement("span");
+        info.className = "item-info";
+        const name = document.createElement("span");
+        name.className = "item-name";
+        name.textContent = title;
+        const preview = document.createElement("span");
+        preview.className = "item-preview";
+        preview.textContent = subtitle || "...";
+        info.append(name, preview);
+        if (badge) {
+            const label = document.createElement("small");
+            label.textContent = badge;
+            info.append(label);
+        }
+        item.append(avatar, info);
+        item.addEventListener("click", onClick);
+        section.appendChild(item);
+    },
+
     renderRoomList: (rooms) => {
-        const section = document.getElementById('rooms-section');
-        section.innerHTML = '';
+        const section = document.getElementById("rooms-section");
+        section.replaceChildren();
         rooms.forEach(room => {
-            const el = document.createElement('div');
-            el.className = 'list-item';
-            el.innerHTML = `
-                <div class="avatar">${room.name.substring(0,2).toUpperCase()}</div>
-                <div class="item-info">
-                    <div class="item-name">${room.name}</div>
-                    <div class="item-preview">${room.lastMessage || '...'}</div>
-                </div>
-            `;
-            el.onclick = () => { /* loadRoom(room.id) to be wired in chat.js */ };
-            section.appendChild(el);
+            ui._addListItem(section, room.name, "ENCRYPTED ROOM", () => chat.loadRoom(room.id, room.name));
         });
     },
 
-    renderDMList: (dms) => {
-        const section = document.getElementById('dms-section');
-        section.innerHTML = '';
-        dms.forEach(dm => {
-            // Never show the logged-in user in their own DM list
-            if (dm.username === auth.username) return;
+    addRoomToList: (room) => {
+        const section = document.getElementById("rooms-section");
+        if ([...section.querySelectorAll(".item-name")].some(el => el.textContent === room.name)) return;
+        ui._addListItem(section, room.name, "ENCRYPTED ROOM", () => chat.loadRoom(room.id, room.name));
+    },
 
-            const el = document.createElement('div');
-            el.className = 'list-item';
-            el.innerHTML = `
-                <div class="avatar">${dm.username.substring(0,2).toUpperCase()}</div>
-                <div class="item-info">
-                    <div class="item-name">${dm.username}</div>
-                    <div class="item-preview">${dm.lastMessage || '...'}</div>
-                </div>
-            `;
-            el.onclick = () => chat.loadDM(dm.username);
-            section.appendChild(el);
+    renderDMList: (users) => {
+        const section = document.getElementById("dms-section");
+        section.replaceChildren();
+        users.forEach(user => {
+            if (user.username === auth.username) return;
+            ui._addListItem(
+                section,
+                user.username,
+                user.public_key ? "ML-KEM-768" : "KEY NOT REGISTERED",
+                () => chat.loadDM(user.username),
+                user.signature_public_key ? "ML-DSA-65" : ""
+            );
         });
     },
 
-
-
-    // --- Chat Panel ---
-    setActiveChat: (name, memberCount) => {
-        document.getElementById('active-chat-name').textContent = name;
-        document.getElementById('active-chat-members').textContent = memberCount ? `${memberCount} MEMBERS` : 'DIRECT MESSAGE';
-        document.getElementById('messages').innerHTML = ''; // clear messages on switch
+    setActiveChat: (name, subtitle) => {
+        document.getElementById("active-chat-name").textContent = name;
+        document.getElementById("active-chat-members").textContent = subtitle || "";
+        ui.clearMessages();
+        const status = document.getElementById("app-status");
+        if (status) status.classList.add("hidden");
     },
 
-    appendMessage: (sender, content, timestamp, type = 'text', isSelf = false) => {
-        const container = document.getElementById('messages');
-        const messageDiv = document.createElement('div');
-        
-        messageDiv.className = `message ${isSelf ? 'sent' : 'received'}`;
-        
-        let contentHTML = `<div class="msg-bubble">${content}</div>`;
-        if (type === 'file') {
-            contentHTML = `<div class="msg-bubble">[FILE] ${content}</div>`;
-        } else if (type === 'image') {
-            contentHTML = `<div class="msg-bubble">[IMAGE] ${content}</div>`;
-        }
+    clearMessages: () => {
+        document.getElementById("messages").replaceChildren();
+    },
 
-        messageDiv.innerHTML = `
-            ${contentHTML}
-            <div class="msg-meta">
-                <span>${sender}</span>
-                <span>${timestamp || new Date().toLocaleTimeString()}</span>
-            </div>
-        `;
-        
-        container.appendChild(messageDiv);
+    appendMessage: (sender, content, timestamp, type = "text", isSelf = false) => {
+        const container = document.getElementById("messages");
+        const message = document.createElement("div");
+        message.className = "message " + (isSelf ? "sent" : "received");
+        const bubble = document.createElement("div");
+        bubble.className = "msg-bubble";
+        bubble.textContent = type === "file" ? "[FILE] " + content : content;
+        const meta = document.createElement("div");
+        meta.className = "msg-meta";
+        const senderNode = document.createElement("span");
+        senderNode.textContent = sender;
+        const timeNode = document.createElement("span");
+        timeNode.textContent = timestamp ? new Date(timestamp).toLocaleTimeString() : new Date().toLocaleTimeString();
+        const badge = document.createElement("span");
+        badge.className = "badge";
+        badge.textContent = "ML-KEM + ML-DSA";
+        meta.append(senderNode, timeNode, badge);
+        message.append(bubble, meta);
+        container.appendChild(message);
         container.scrollTop = container.scrollHeight;
-        return messageDiv; // for adding badges
+        return message;
     },
 
-    renderMessages: (messages) => {
-        document.getElementById('messages').innerHTML = '';
-        messages.forEach(msg => {
-            const isSelf = msg.sender === auth.username;
-            ui.appendMessage(msg.sender, msg.content, msg.timestamp, msg.type, isSelf);
-        });
-    },
-
-    showEncryptedBadge: (messageElement) => {
-        const meta = messageElement.querySelector('.msg-meta');
-        if (meta) {
-            const badge = document.createElement('span');
-            badge.className = 'badge';
-            badge.textContent = 'E2EE';
-            meta.appendChild(badge);
-        }
-    },
-
-    // --- Typing Indicators ---
-    typingTimeout: null,
     showTypingIndicator: (username) => {
-        const indicator = document.getElementById('typing-indicator');
-        indicator.textContent = `${username} IS TYPING...`;
-        indicator.classList.remove('hidden');
-        
+        const indicator = document.getElementById("typing-indicator");
+        indicator.textContent = username + " IS TYPING...";
+        indicator.classList.remove("hidden");
         clearTimeout(ui.typingTimeout);
-        ui.typingTimeout = setTimeout(() => {
-            ui.hideTypingIndicator();
-        }, 3000);
+        ui.typingTimeout = setTimeout(ui.hideTypingIndicator, 3000);
     },
 
     hideTypingIndicator: () => {
-        document.getElementById('typing-indicator').classList.add('hidden');
+        document.getElementById("typing-indicator").classList.add("hidden");
     },
 
-    // --- Right Panel ---
-    renderMemberList: (members) => {
-        const section = document.getElementById('members');
-        section.innerHTML = '';
-        members.forEach(member => {
-            section.innerHTML += `
-                <div class="member-row">
-                    <div class="avatar">${member.username.substring(0,2).toUpperCase()}</div>
-                    <span>${member.username} <small>(${member.role})</small></span>
-                </div>
-            `;
-        });
-    },
-
-    renderFileList: (files) => {
-        const section = document.getElementById('files');
-        section.innerHTML = '';
-        files.forEach(file => {
-            section.innerHTML += `
-                <div class="file-row">
-                    <span>[FILE]</span>
-                    <span>${file.name}</span>
-                    <span class="badge">E2EE</span>
-                </div>
-            `;
-        });
-    }
+    typingTimeout: null
 };
