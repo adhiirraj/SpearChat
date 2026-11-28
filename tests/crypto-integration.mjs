@@ -15,7 +15,10 @@ const alice = await api.loadOrCreate("alice_test", "Alice test password 2026!", 
 const aliceAgain = await api.loadOrCreate("alice_test", "Alice test password 2026!", {});
 assert.equal(alice.kemPublicKeyBase64, aliceAgain.kemPublicKeyBase64, "Alice's encrypted key backup must survive reload");
 assert.equal(alice.signaturePublicKeyBase64, aliceAgain.signaturePublicKeyBase64, "Alice's signing identity must survive reload");
-assert.throws(() => api.loadOrCreate("alice_test", "wrong password", {}), "Wrong password must not unlock private keys");
+await assert.rejects(
+    () => api.loadOrCreate("alice_test", "wrong password", {}),
+    "Wrong password must not unlock private keys"
+);
 
 const bob = await api.loadOrCreate("bob_test", "Bob test password 2026!", {});
 api.setKeys(alice);
