@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>STUDIO—SPEARCHAT</title>
-    <link rel="stylesheet" href="styles.css">
+    <link rel="stylesheet" href="styles.css?v=layout-fix-20261128">
 </head>
 <body>
     <div id="app-container">
@@ -56,11 +56,17 @@
             <!-- Center Panel: Chat -->
             <div id="chat-panel" class="panel">
                 <div id="chat-header">
-                    <h2 id="active-chat-name">SELECT A CONVERSATION</h2>
-                    <span id="active-chat-members"></span>
-                    <span id="connection-status">CONNECTING</span>
-                    <span id="identity-fingerprint"></span>
-                    <div id="app-status" class="hidden" role="status"></div>
+                    <div class="chat-header-main">
+                        <div class="chat-title-group">
+                            <h2 id="active-chat-name">SELECT A CONVERSATION</h2>
+                            <span id="active-chat-members"></span>
+                        </div>
+                        <span id="connection-status">CONNECTING</span>
+                    </div>
+                    <div class="chat-header-security">
+                        <span id="identity-fingerprint"></span>
+                    </div>
+                    <div id="app-status" class="hidden" role="status" aria-live="polite"></div>
                 </div>
 
                 <div id="messages">
@@ -96,10 +102,10 @@
         </div>
     </div>
 
-    <script src="ui.js"></script>
-    <script type="module" src="crypto.bundle.js"></script>
-    <script src="auth.js"></script>
-    <script src="chat.js"></script>
-    <script src="app.js"></script>
+    <script src="ui.js?v=layout-fix-20261128"></script>
+    <script type="module" src="crypto.bundle.js?v=layout-fix-20261128"></script>
+    <script src="auth.js?v=layout-fix-20261128"></script>
+    <script src="chat.js?v=layout-fix-20261128"></script>
+    <script src="app.js?v=layout-fix-20261128"></script>
 </body>
 </html>

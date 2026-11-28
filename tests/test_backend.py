@@ -77,6 +77,13 @@ class SpearChatBackendTests(unittest.IsolatedAsyncioTestCase):
         status, headers, body = asyncio.run(main.process_http_request("/", {}))
         self.assertEqual(int(status), 200)
         self.assertIn(b"SPEARCHAT", body)
+        header_map = {key.lower(): value for key, value in headers}
+        self.assertIn("no-store", header_map.get("cache-control", ""))
+
+        status, headers, body = asyncio.run(main.process_http_request("/chat.js", {}))
+        self.assertEqual(int(status), 200)
+        header_map = {key.lower(): value for key, value in headers}
+        self.assertIn("no-store", header_map.get("cache-control", ""))
 
     async def test_dm_is_persisted_and_routed_to_online_recipient(self):
         sender, _ = self.create_user("sender")
