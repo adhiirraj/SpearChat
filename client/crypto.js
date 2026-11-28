@@ -357,6 +357,10 @@ const cryptoState = (() => {
     }
 
     async function verifyMessage(message, signaturePublicKeyBase64, senderUsername) {
+        if (typeof message.senderPublicKey !== "string" ||
+            typeof message.senderKemPublicKeySignature !== "string") {
+            throw new Error("Sender identity certificate is missing. Message was not trusted.");
+        }
         const signaturePublicKey = fromBase64(signaturePublicKeyBase64);
         const signature = fromBase64(message.signature);
         if (signaturePublicKey.length !== 1952 || signature.length !== 3309) {
