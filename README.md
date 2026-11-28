@@ -7,7 +7,7 @@ SpearChat is a browser-based encrypted messaging prototype with direct messages 
 - **Key encapsulation:** ML-KEM-768 (FIPS 203) creates a separate encrypted content-key envelope for each conversation member.
 - **Message encryption:** AES-256-GCM encrypts each message with a fresh random content key and nonce.
 - **Message signatures:** ML-DSA-65 (FIPS 204) signs message metadata, ciphertext, nonce, and recipient envelopes.
-- **Identity checking:** signing public keys use trust-on-first-use pinning in each browser. Compare first-use fingerprints with the contact through a separate trusted channel before trusting messages.
+- **Identity checking:** signing public keys are not pinned automatically. The UI displays each new contact's fingerprint; compare it with the contact through a separate trusted channel and explicitly approve the key. Changed pinned keys are rejected.
 - **Private-key storage:** ML-KEM and ML-DSA secret keys are encrypted in browser local storage with AES-256-GCM. The storage key is derived from the account password using PBKDF2-HMAC-SHA-256 with 600,000 iterations. Export the encrypted key-backup file and keep it private. The server never receives private keys or the backup password.
 - **Password storage:** Argon2id is used for new account password hashes. Existing PBKDF2 password hashes are verified and upgraded after a successful login.
 - **Sessions:** session tokens are stored as SHA-256 digests in SQLite.
