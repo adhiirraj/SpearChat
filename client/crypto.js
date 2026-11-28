@@ -27,6 +27,16 @@ const cryptoState = (() => {
     }
 
     function canonicalMessage(message) {
+        // The browser signs Date.toISOString() values (millisecond precision,
+        // UTC "Z"). PostgreSQL TIMESTAMPTZ serializes the same instant as
+        // "+00:00" and may include six fractional digits. Normalize before
+        // reconstructing the signed payload so persisted messages verify
+        // identically to their live WebSocket form.
+        const parsedTimestamp = new Date(message.timestamp);
+        if (!Number.isFinite(parsedTimestamp.getTime())) {
+            throw new Error("Invalid signed message timestamp");
+        }
+        const canonicalTimestamp = parsedTimestamp.toISOString();
         const envelopes = {};
         for (const key of Object.keys(message.envelopes || {}).sort((a, b) => Number(a) - Number(b))) {
             const envelope = message.envelopes[key];
@@ -42,7 +52,7 @@ const cryptoState = (() => {
             senderId: Number(message.senderId),
             recipientId: message.recipientId == null ? null : Number(message.recipientId),
             roomId: message.roomId == null ? null : Number(message.roomId),
-            timestamp: String(message.timestamp),
+            timestamp: canonicalTimestamp,
             ciphertext: String(message.ciphertext),
             nonce: String(message.nonce),
             envelopes
