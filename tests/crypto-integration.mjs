@@ -40,8 +40,24 @@ const encrypted = await api.encryptMessage("private integration test", recipient
 assert.equal(encrypted.envelopes["1"] !== undefined, true);
 assert.equal(encrypted.envelopes["2"] !== undefined, true);
 
-api.trustIdentity("alice_test", alice.signaturePublicKeyBase64);
-assert.equal(await api.verifyMessage(encrypted, alice.signaturePublicKeyBase64, "alice_test"), true);
+const firstVerification = await api.verifyMessage(
+    encrypted, alice.signaturePublicKeyBase64, "alice_test"
+);
+assert.equal(firstVerification.verified, true);
+assert.equal(firstVerification.firstSeen, true, "A first valid message must automatically pin its sender identity");
+assert.equal(api.isTrustedIdentity("alice_test", alice.signaturePublicKeyBase64), true);
+
+const repeatedVerification = await api.verifyMessage(
+    encrypted, alice.signaturePublicKeyBase64, "alice_test"
+);
+assert.equal(repeatedVerification.verified, true);
+assert.equal(repeatedVerification.firstSeen, false, "An already pinned identity must not be re-pinned");
+
+assert.throws(
+    () => api.trustIdentity("alice_test", bob.signaturePublicKeyBase64),
+    /changed/,
+    "A changed signing key must never replace an existing pin automatically"
+);
 
 api.setKeys(bob);
 assert.equal(await api.decryptMessage(encrypted, 2), "private integration test");
@@ -50,6 +66,15 @@ const tampered = { ...encrypted, ciphertext: encrypted.ciphertext.slice(0, -4) +
 await assert.rejects(
     () => api.verifyMessage(tampered, alice.signaturePublicKeyBase64, "alice_test"),
     "Signed message modifications must be rejected"
+);
+await assert.rejects(
+    () => api.verifyMessage(tampered, alice.signaturePublicKeyBase64, "eve_test"),
+    "An invalid signature must not be trusted on first use"
+);
+assert.equal(
+    api.isTrustedIdentity("eve_test", alice.signaturePublicKeyBase64),
+    false,
+    "An invalid message must not create a first-use identity pin"
 );
 
 console.log("Browser key persistence, signed KEM identities, message signatures, and AES-GCM round trip passed.");
