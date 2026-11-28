@@ -4,7 +4,7 @@ import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
 const cryptoState = (() => {
     const encoder = new TextEncoder();
     const decoder = new TextDecoder();
-    const STORAGE_PREFIX = "spearchat.keys.v2.";
+    const STORAGE_PREFIX = "spearchat.keys.v3.";
     const TRUST_PREFIX = "spearchat.trusted-signing-keys.v1.";
     const KDF_ITERATIONS = 600000;
     const KEM_CERT_CONTEXT = "SpearChat ML-KEM-768 identity key v1:";
@@ -75,7 +75,7 @@ const cryptoState = (() => {
         }));
         const encrypted = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, storageKey, plaintext);
         return {
-            format: "spearchat-key-backup-v2",
+            format: "spearchat-key-backup-v3",
             username,
             kdf: "PBKDF2-SHA256",
             iterations: KDF_ITERATIONS,
@@ -86,7 +86,7 @@ const cryptoState = (() => {
     }
 
     async function decryptBundle(record, password) {
-        if (!record || record.format !== "spearchat-key-backup-v2" ||
+        if (!record || record.format !== "spearchat-key-backup-v3" ||
             record.kdf !== "PBKDF2-SHA256" ||
             !Number.isInteger(record.iterations) ||
             record.iterations < 600000 || record.iterations > 2000000) {
@@ -198,7 +198,7 @@ const cryptoState = (() => {
         if (record.username !== username.trim().toLowerCase()) {
             throw new Error("This encrypted key backup belongs to a different username");
         }
-        if (record.format !== "spearchat-key-backup-v2") throw new Error("Unsupported key backup format");
+        if (record.format !== "spearchat-key-backup-v3") throw new Error("Unsupported key backup format");
         localStorage.setItem(STORAGE_PREFIX + record.username, JSON.stringify(record));
     }
 
