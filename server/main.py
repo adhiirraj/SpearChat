@@ -118,7 +118,6 @@ async def handler(websocket):
             del connected[user_id]
 
 async def main():
-    start_health_server()
     async with serve(handler, HOST, PORT, process_request=process_http_request, ping_interval=20, ping_timeout=20, max_size=2**20):
         await asyncio.Future()
 
