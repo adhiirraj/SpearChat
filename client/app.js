@@ -79,17 +79,21 @@ const app = {
             }
 
             if (message.type === "room_members") {
-                app.roomMembers[message.roomId] = message.members || [];
-                const resolver = app.pendingRoomResolvers[message.roomId];
+                const roomId = Number(message.roomId);
+                app.roomMembers[roomId] = Array.isArray(message.members) ? message.members : [];
+                if (Number(chat.activeRoomId) === roomId) {
+                    ui.renderMembers(app.roomMembers[roomId]);
+                }
+                const resolver = app.pendingRoomResolvers[roomId];
                 if (resolver) {
-                    delete app.pendingRoomResolvers[message.roomId];
-                    resolver.resolve(app.roomMembers[message.roomId]);
+                    delete app.pendingRoomResolvers[roomId];
+                    resolver.resolve(app.roomMembers[roomId]);
                 }
                 return;
             }
 
             if (message.type === "room_created") {
-                app.roomMembers[message.room.id] = message.members || [];
+                app.roomMembers[Number(message.room.id)] = Array.isArray(message.members) ? message.members : [];
                 ui.addRoomToList(message.room);
                 chat.loadRoom(message.room.id, message.room.name, false);
                 return;
