@@ -101,13 +101,21 @@ const app = {
             }
 
             if (message.type === "sidebar_data") {
-                ui.renderRoomList(message.rooms || []);
-                ui.renderDMList(message.dms || []);
+                const rooms = message.rooms || [];
+                const dms = message.dms || [];
+                ui.renderRoomList(rooms);
+                ui.renderDMList(dms);
+                if (!chat.restoreLastConversation(rooms, dms)) {
+                    ui.setActiveChat("SELECT A CONVERSATION", "");
+                }
                 return;
             }
 
             if (message.type === "message_history") {
-                chat.renderHistory(message.messages || []);
+                chat.renderHistory(message.messages || [], {
+                    username: message.username || null,
+                    roomId: message.roomId == null ? null : message.roomId
+                });
                 return;
             }
 
