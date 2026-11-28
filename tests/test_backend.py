@@ -80,8 +80,8 @@ class SpearChatBackendTests(unittest.IsolatedAsyncioTestCase):
     async def test_dm_is_persisted_and_routed_to_online_recipient(self):
         sender, _ = self.create_user("sender")
         recipient, _ = self.create_user("recipient")
-        db.update_public_keys(sender["id"], "sender-kem-public", "sender-sign-public")
-        db.update_public_keys(recipient["id"], "recipient-kem-public", "recipient-sign-public")
+        db.update_public_keys(sender["id"], "sender-kem-public", "sender-sign-public", "sender-kem-certificate")
+        db.update_public_keys(recipient["id"], "recipient-kem-public", "recipient-sign-public", "recipient-kem-certificate")
 
         target = FakeWebSocket()
         connected = {recipient["id"]: target}
