@@ -41,7 +41,7 @@ jobs:
       - name: Compile Python server
         run: python -m compileall -q server tests
 
-      - name: Test server, auth, persistence, and routing
+      - name: Test server, auth, persistence, and routing with SQLite
         run: python -m unittest discover -s tests -v
 
       - name: Check browser JavaScript syntax
@@ -56,3 +56,40 @@ jobs:
 
       - name: Test browser key storage and encrypted messaging flow
         run: node tests/crypto-integration.mjs
+
+  postgres-backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: spearchat_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d spearchat_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/spearchat_test
+      PYTHONPATH: server
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Python dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Compile Python server
+        run: python -m compileall -q server tests
+
+      - name: Test server, auth, persistence, and routing with PostgreSQL
+        run: python -m unittest discover -s tests -v
