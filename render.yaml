@@ -2,7 +2,8 @@ services:
   - type: web
     name: spearchat
     runtime: python
-    plan: starter
+    plan: free
+    region: singapore
     branch: main
     buildCommand: pip install -r requirements.txt && npm install --no-audit --no-fund && npm run build
     startCommand: python server/main.py
@@ -10,12 +11,8 @@ services:
     autoDeployTrigger: commit
     domains:
       - spearchat.adhiirraj.me
-    disk:
-      name: spearchat-data
-      mountPath: /var/data
-      sizeGB: 1
     envVars:
       - key: PYTHON_VERSION
         value: "3.12.8"
-      - key: SPEARCHAT_DB_PATH
-        value: /var/data/database.db
+      - key: DATABASE_URL
+        sync: false

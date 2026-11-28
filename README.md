@@ -11,10 +11,10 @@ SpearChat is a browser-based encrypted messaging prototype with direct messages 
 - **Identity checking:** signing public keys are not pinned automatically. The UI displays each new contact's fingerprint; compare it with the contact through a separate trusted channel and explicitly approve the key. Changed pinned keys are rejected.
 - **Private-key storage:** ML-KEM and ML-DSA secret keys are encrypted in browser local storage with AES-256-GCM. The storage key is derived from the account password using PBKDF2-HMAC-SHA-256 with 600,000 iterations. Export the encrypted key-backup file and keep it private. The server never receives private keys or the backup password.
 - **Password storage:** Argon2id is used for new account password hashes. Existing PBKDF2 password hashes are verified and upgraded after a successful login.
-- **Sessions:** session tokens are stored as SHA-256 digests in SQLite.
+- **Sessions:** session tokens are stored as SHA-256 digests in the database.
 - **Messages:** the server stores ciphertext and per-user key envelopes only. DM and room membership is checked server-side; offline messages can be fetched later.
 
-The pinned @noble/post-quantum 0.7.1 package is bundled into the served browser module during the Render build; the app does not load executable cryptography code from a runtime CDN.
+The pinned @noble/post-quantum 0.7.1 package is bundled into the served browser module during the build; the app does not load executable cryptography code from a runtime CDN.
 
 ## Important limitations
 
@@ -24,11 +24,14 @@ The previous client used ECDH P-256 while labelling it Kyber. Existing legacy pu
 
 File, image, and video transfer is not implemented in this repository version. Room creation, authenticated room membership, encrypted text messages, and offline message history are implemented.
 
-The old `database.db` file has been removed from the current branch and database files are now ignored by Git. Its historical Git blob is not erased by that deletion. If that file ever contained real users or sessions, treat its contents as potentially exposed and rotate affected credentials/sessions.
+The old `database.db` file has been removed from the current branch and database files are ignored by Git. Its historical Git blob is not erased by that deletion. If that file ever contained real users or sessions, treat its contents as potentially exposed and rotate affected credentials/sessions.
 
-## Run locally
+## Database backends
 
-Create a virtual environment, then install:
+- **Local development:** SQLite is used by default. The local database path is `SPEARCHAT_DB_PATH`, or `database.db` in the repository root when unset.
+- **Deployment:** setting `DATABASE_URL` selects the PostgreSQL backend. The deployed configuration uses Neon PostgreSQL. Database credentials must be provided as an environment secret and must never be committed.
+
+To run locally with the default SQLite backend:
 
     python -m venv .venv
     source .venv/bin/activate
@@ -37,20 +40,28 @@ Create a virtual environment, then install:
     npm run build
     python server/main.py
 
-Open http://localhost:10000 (or the PORT you configured). WebSocket traffic uses /ws.
+Open http://localhost:10000 (or the `PORT` you configured). WebSocket traffic uses `/ws`.
 
-The local SQLite database defaults to database.db in the repository root. Set SPEARCHAT_DB_PATH to override it. Database files must not be committed.
+To run locally against PostgreSQL, set `DATABASE_URL` to a PostgreSQL connection string before starting the server. TLS is required by the PostgreSQL backend.
 
-## Deploy on Render
+## Free deployment: Render + Neon
 
-The repository includes a Render Blueprint in render.yaml.
+The included `render.yaml` provisions a Render Free web service in Singapore. Neon supplies the persistent PostgreSQL database.
 
-1. In Render, choose **New → Blueprint**.
-2. Connect adhiirraj/SpearChat and select the main branch.
-3. Review the Blueprint; it provisions the spearchat Python web service and persistent disk.
-4. Apply the Blueprint and wait for the first deployment.
-5. Add spearchat.adhiirraj.me under the service's **Settings → Custom Domains** if the Blueprint has not already added it.
-6. Create the exact DNS record Render displays for the custom domain. Do not guess the CNAME target.
-7. Wait for Render to verify DNS and provision HTTPS. The app then connects over wss://.
+1. Create a Neon project in the Singapore region (if available for your account) at https://console.neon.tech/.
+2. In the Neon dashboard, open **Connect** and copy the pooled connection string for the project. Keep it private.
+3. In Render, create or open the SpearChat Blueprint for this repository and branch.
+4. Set the environment variable `DATABASE_URL` on the SpearChat service to the Neon connection string. The Blueprint deliberately marks this variable as unsynchronized so that the secret is not stored in the repository.
+5. Apply the Blueprint and wait for the first deployment. Check that `/healthz` returns HTTP 200.
+6. Render supports custom domains on Free web services. Confirm `spearchat.adhiirraj.me` appears in the service's domain settings, then create the exact DNS record shown by Render. Do not guess the CNAME target.
+7. Wait for Render to verify DNS and provision HTTPS. The browser then connects over `wss://`.
 
-The web service serves static files from client/, accepts WebSocket upgrades at /ws, and exposes /healthz for health checks. It binds to Render's assigned PORT on 0.0.0.0. SQLite uses /var/data/database.db on the persistent disk. The Blueprint currently uses the paid starter plan because persistent disks are not available on Render Free web services.
+The service serves static files from `client/`, accepts WebSocket upgrades at `/ws`, exposes `/healthz`, and binds to Render's assigned `PORT` on `0.0.0.0`.
+
+### Free-tier behavior
+
+Render Free web services spin down after 15 minutes without inbound HTTP requests or WebSocket messages. The next request or WebSocket connection wakes the service, with a cold start that can take about a minute. Free services have an ephemeral filesystem, so SQLite must not be used for deployed data. Render's free instance hours are shared across the workspace and can suspend free services when exhausted.
+
+Neon Free currently includes 1 GB of storage per project, subject to its compute and other plan limits. Monitor both Render and Neon usage in their dashboards. This configuration is suitable for a hobby project or demo, not an always-on production messaging service.
+
+The Neon database starts empty. The application does not automatically copy records from any existing local SQLite database.
