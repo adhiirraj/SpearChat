@@ -299,41 +299,81 @@ const cryptoState = (() => {
         return { ...unsigned, signature: toBase64(signature) };
     }
 
+    function readTrustedIdentities() {
+        const raw = localStorage.getItem(TRUST_PREFIX + "map");
+        if (!raw) return {};
+        let trusted;
+        try {
+            trusted = JSON.parse(raw);
+        } catch {
+            throw new Error("The local identity-key store is unreadable. Refusing to trust new identities.");
+        }
+        if (!trusted || typeof trusted !== "object" || Array.isArray(trusted)) {
+            throw new Error("The local identity-key store is invalid. Refusing to trust new identities.");
+        }
+        return trusted;
+    }
+
     function isTrustedIdentity(username, signaturePublicKeyBase64) {
-        const trusted = JSON.parse(localStorage.getItem(TRUST_PREFIX + "map") || "{}");
-        const normalized = String(username).toLowerCase();
+        const publicKey = fromBase64(signaturePublicKeyBase64);
+        if (publicKey.length !== 1952) throw new Error("Invalid ML-DSA-65 signing identity");
+        const normalized = String(username).trim().toLowerCase();
+        const trusted = readTrustedIdentities();
         const previous = trusted[normalized];
         if (previous && previous !== signaturePublicKeyBase64) {
-            throw new Error("The identity-signing key for " + normalized + " changed. Stop and verify the new fingerprint out of band.");
+            throw new Error("The signing key for " + normalized + " changed. Messages are blocked until the identity change is independently verified.");
         }
         return previous === signaturePublicKeyBase64;
     }
 
-    function trustIdentity(username, signaturePublicKeyBase64) {
-        const trusted = JSON.parse(localStorage.getItem(TRUST_PREFIX + "map") || "{}");
-        const normalized = String(username).toLowerCase();
+    // Trust on first use (TOFU): pin a valid identity once, then reject every
+    // later key change. If directory key material is supplied, also validate
+    // that the signing key certifies the account's ML-KEM-768 public key.
+    function trustIdentity(username, signaturePublicKeyBase64, kemPublicKeyBase64 = null, kemCertificateBase64 = null) {
+        const normalized = String(username).trim().toLowerCase();
+        if (!normalized) throw new Error("A username is required to pin an identity");
+        const signaturePublicKey = fromBase64(signaturePublicKeyBase64);
+        if (signaturePublicKey.length !== 1952) throw new Error("Invalid ML-DSA-65 signing identity");
+
+        const hasKemMaterial = kemPublicKeyBase64 !== null || kemCertificateBase64 !== null;
+        if (hasKemMaterial && (
+            typeof kemPublicKeyBase64 !== "string" ||
+            typeof kemCertificateBase64 !== "string" ||
+            !verifyKemCertificate(kemPublicKeyBase64, signaturePublicKeyBase64, kemCertificateBase64)
+        )) {
+            throw new Error("The contact's ML-KEM key certificate is invalid. Identity was not pinned.");
+        }
+
+        const trusted = readTrustedIdentities();
         const previous = trusted[normalized];
         if (previous && previous !== signaturePublicKeyBase64) {
-            throw new Error("The identity-signing key for " + normalized + " changed. Do not replace it without a separate identity-verification procedure.");
+            throw new Error("The signing key for " + normalized + " changed. Messages are blocked until the identity change is independently verified.");
         }
         if (!previous) {
             trusted[normalized] = signaturePublicKeyBase64;
             localStorage.setItem(TRUST_PREFIX + "map", JSON.stringify(trusted));
         }
-        return true;
+        return !previous;
     }
 
     async function verifyMessage(message, signaturePublicKeyBase64, senderUsername) {
-        if (!isTrustedIdentity(senderUsername, signaturePublicKeyBase64)) {
-            throw new Error("Unverified identity key. Compare the displayed fingerprint out of band, then explicitly trust the key before reading this message.");
+        const signaturePublicKey = fromBase64(signaturePublicKeyBase64);
+        const signature = fromBase64(message.signature);
+        if (signaturePublicKey.length !== 1952 || signature.length !== 3309) {
+            throw new Error("Invalid ML-DSA-65 message-signature material");
         }
+
+        // Verify the actual message before pinning a first-seen sender key.
+        // A bad signature must never create a trusted identity entry.
         const valid = ml_dsa65.verify(
-            fromBase64(message.signature),
+            signature,
             encoder.encode(canonicalMessage(message)),
-            fromBase64(signaturePublicKeyBase64)
+            signaturePublicKey
         );
         if (!valid) throw new Error("Message signature verification failed");
-        return true;
+
+        const firstSeen = trustIdentity(senderUsername, signaturePublicKeyBase64);
+        return { verified: true, firstSeen };
     }
 
     async function decryptMessage(message, userId) {
