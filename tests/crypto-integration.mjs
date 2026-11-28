@@ -58,6 +58,19 @@ const repeatedVerification = await api.verifyMessage(
 assert.equal(repeatedVerification.verified, true);
 assert.equal(repeatedVerification.firstSeen, false, "An already pinned identity must not be re-pinned");
 
+// PostgreSQL returns TIMESTAMPTZ values in an equivalent ISO form using
+// +00:00 (and potentially extra fractional digits). That must not invalidate
+// a signature created over the browser's original toISOString() timestamp.
+const postgresTimestampMessage = {
+    ...signedMessage,
+    timestamp: signedMessage.timestamp.replace(/Z$/, "+00:00")
+};
+const persistedVerification = await api.verifyMessage(
+    postgresTimestampMessage, alice.signaturePublicKeyBase64, "alice_test"
+);
+assert.equal(persistedVerification.verified, true);
+assert.equal(persistedVerification.firstSeen, false);
+
 assert.throws(
     () => api.trustIdentity("alice_test", bob.signaturePublicKeyBase64),
     /changed/,
