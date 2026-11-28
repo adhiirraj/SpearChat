@@ -56,11 +56,17 @@
             <!-- Center Panel: Chat -->
             <div id="chat-panel" class="panel">
                 <div id="chat-header">
-                    <h2 id="active-chat-name">SELECT A CONVERSATION</h2>
-                    <span id="active-chat-members"></span>
-                    <span id="connection-status">CONNECTING</span>
-                    <span id="identity-fingerprint"></span>
-                    <div id="app-status" class="hidden" role="status"></div>
+                    <div class="chat-header-main">
+                        <div class="chat-title-group">
+                            <h2 id="active-chat-name">SELECT A CONVERSATION</h2>
+                            <span id="active-chat-members"></span>
+                        </div>
+                        <span id="connection-status">CONNECTING</span>
+                    </div>
+                    <div class="chat-header-security">
+                        <span id="identity-fingerprint"></span>
+                    </div>
+                    <div id="app-status" class="hidden" role="status" aria-live="polite"></div>
                 </div>
 
                 <div id="messages">
