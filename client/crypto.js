@@ -28,7 +28,13 @@ const cryptoState = (() => {
     function canonicalMessage(message) {
         const envelopes = {};
         for (const key of Object.keys(message.envelopes || {}).sort((a, b) => Number(a) - Number(b))) {
-            envelopes[key] = message.envelopes[key];
+            const envelope = message.envelopes[key];
+            envelopes[key] = {
+                kemCiphertext: envelope.kemCiphertext,
+                salt: envelope.salt,
+                wrapNonce: envelope.wrapNonce,
+                wrappedKey: envelope.wrappedKey
+            };
         }
         return JSON.stringify({
             version: 1,
@@ -139,10 +145,12 @@ const cryptoState = (() => {
 
         const kemPublicKey = toBase64(bundle.kemPublicKey);
         const signaturePublicKey = toBase64(bundle.signaturePublicKey);
-        if (remoteKeys.kemPublicKey && remoteKeys.kemPublicKey !== kemPublicKey) {
+        const remoteKemLength = remoteKeys.kemPublicKey ? fromBase64(remoteKeys.kemPublicKey).length : 0;
+        const remoteSignatureLength = remoteKeys.signaturePublicKey ? fromBase64(remoteKeys.signaturePublicKey).length : 0;
+        if (remoteKemLength === 1184 && remoteKeys.kemPublicKey !== kemPublicKey) {
             throw new Error("Your local ML-KEM key does not match the server identity. Login stopped to prevent silent key replacement.");
         }
-        if (remoteKeys.signaturePublicKey && remoteKeys.signaturePublicKey !== signaturePublicKey) {
+        if (remoteSignatureLength === 1952 && remoteKeys.signaturePublicKey !== signaturePublicKey) {
             throw new Error("Your local ML-DSA key does not match the server identity. Login stopped to prevent silent key replacement.");
         }
 
