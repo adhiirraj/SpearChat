@@ -82,7 +82,11 @@ const chat = {
                             throw new Error("Verify and explicitly trust " + member.username + "'s signing-key fingerprint before sending to this room.");
                         }
                     }
-                    recipients[String(member.id)] = member.public_key;
+                    recipients[String(member.id)] = {
+                        publicKey: member.public_key,
+                        signaturePublicKey: member.signature_public_key,
+                        kemPublicKeySignature: member.public_key_signature
+                    };
                 }
                 encrypted = await window.cryptoState.encryptMessage(
                     plaintext, recipients, auth.userId, null, chat.activeRoomId
@@ -101,8 +105,16 @@ const chat = {
                     throw new Error("Verify and explicitly trust this contact's signing-key fingerprint before sending.");
                 }
                 const recipients = {
-                    [String(auth.userId)]: app.myKeys.kemPublicKeyBase64,
-                    [String(peer.userId)]: peer.publicKey
+                    [String(auth.userId)]: {
+                        publicKey: app.myKeys.kemPublicKeyBase64,
+                        signaturePublicKey: app.myKeys.signaturePublicKeyBase64,
+                        kemPublicKeySignature: app.myKeys.kemPublicKeySignatureBase64
+                    },
+                    [String(peer.userId)]: {
+                        publicKey: peer.publicKey,
+                        signaturePublicKey: peer.signaturePublicKey,
+                        kemPublicKeySignature: peer.kemPublicKeySignature
+                    }
                 };
                 encrypted = await window.cryptoState.encryptMessage(
                     plaintext, recipients, auth.userId, peer.userId, null
