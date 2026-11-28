@@ -140,10 +140,6 @@ const chat = {
                         if (firstSeen) {
                             const fp = await window.cryptoState.fingerprint(member.signature_public_key);
                             ui.showPeerFingerprint(member.username, fp, true);
-                            ui.showStatus(
-                                member.username + "'s valid signing identity was pinned automatically on first use. Key changes will be blocked.",
-                                false
-                            );
                         }
                     }
                     recipients[String(member.id)] = {
@@ -172,10 +168,6 @@ const chat = {
                 if (firstSeen) {
                     const fp = await window.cryptoState.fingerprint(peer.signaturePublicKey);
                     ui.showPeerFingerprint(peer.username, fp, true);
-                    ui.showStatus(
-                        "First contact: the valid signing identity was pinned automatically. Compare the fingerprint out of band for stronger first-contact assurance.",
-                        false
-                    );
                 }
                 const recipients = {
                     [String(auth.userId)]: {
