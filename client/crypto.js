@@ -372,7 +372,12 @@ const cryptoState = (() => {
         );
         if (!valid) throw new Error("Message signature verification failed");
 
-        const firstSeen = trustIdentity(senderUsername, signaturePublicKeyBase64);
+        const firstSeen = trustIdentity(
+            senderUsername,
+            signaturePublicKeyBase64,
+            message.senderPublicKey,
+            message.senderKemPublicKeySignature
+        );
         return { verified: true, firstSeen };
     }
 
