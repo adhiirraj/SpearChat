@@ -39,17 +39,76 @@ const recipients = {
 const encrypted = await api.encryptMessage("private integration test", recipients, 1, 2, null);
 assert.equal(encrypted.envelopes["1"] !== undefined, true);
 assert.equal(encrypted.envelopes["2"] !== undefined, true);
+const signedMessage = {
+    ...encrypted,
+    senderPublicKey: alice.kemPublicKeyBase64,
+    senderKemPublicKeySignature: alice.kemPublicKeySignatureBase64
+};
 
-api.trustIdentity("alice_test", alice.signaturePublicKeyBase64);
-assert.equal(await api.verifyMessage(encrypted, alice.signaturePublicKeyBase64, "alice_test"), true);
+const firstVerification = await api.verifyMessage(
+    signedMessage, alice.signaturePublicKeyBase64, "alice_test"
+);
+assert.equal(firstVerification.verified, true);
+assert.equal(firstVerification.firstSeen, true, "A first valid message must automatically pin its sender identity");
+assert.equal(api.isTrustedIdentity("alice_test", alice.signaturePublicKeyBase64), true);
+
+const repeatedVerification = await api.verifyMessage(
+    signedMessage, alice.signaturePublicKeyBase64, "alice_test"
+);
+assert.equal(repeatedVerification.verified, true);
+assert.equal(repeatedVerification.firstSeen, false, "An already pinned identity must not be re-pinned");
+
+assert.throws(
+    () => api.trustIdentity("alice_test", bob.signaturePublicKeyBase64),
+    /changed/,
+    "A changed signing key must never replace an existing pin automatically"
+);
 
 api.setKeys(bob);
 assert.equal(await api.decryptMessage(encrypted, 2), "private integration test");
 
-const tampered = { ...encrypted, ciphertext: encrypted.ciphertext.slice(0, -4) + "AAAA" };
+const tampered = { ...signedMessage, ciphertext: signedMessage.ciphertext.slice(0, -4) + "AAAA" };
 await assert.rejects(
     () => api.verifyMessage(tampered, alice.signaturePublicKeyBase64, "alice_test"),
     "Signed message modifications must be rejected"
+);
+await assert.rejects(
+    () => api.verifyMessage(tampered, alice.signaturePublicKeyBase64, "eve_test"),
+    "An invalid signature must not be trusted on first use"
+);
+assert.equal(
+    api.isTrustedIdentity("eve_test", alice.signaturePublicKeyBase64),
+    false,
+    "An invalid message must not create a first-use identity pin"
+);
+
+const missingCertificate = { ...signedMessage };
+delete missingCertificate.senderPublicKey;
+delete missingCertificate.senderKemPublicKeySignature;
+await assert.rejects(
+    () => api.verifyMessage(missingCertificate, alice.signaturePublicKeyBase64, "no_certificate_test"),
+    /certificate is missing/,
+    "Messages without a sender identity certificate must not be pinned"
+);
+assert.equal(
+    api.isTrustedIdentity("no_certificate_test", alice.signaturePublicKeyBase64),
+    false,
+    "A missing identity certificate must not create a first-use pin"
+);
+
+const invalidCertificate = {
+    ...signedMessage,
+    senderKemPublicKeySignature: bob.kemPublicKeySignatureBase64
+};
+await assert.rejects(
+    () => api.verifyMessage(invalidCertificate, alice.signaturePublicKeyBase64, "mallory_test"),
+    /certificate is invalid/,
+    "A first-use identity must present a valid certificate binding its ML-KEM key"
+);
+assert.equal(
+    api.isTrustedIdentity("mallory_test", alice.signaturePublicKeyBase64),
+    false,
+    "An invalid KEM certificate must not create a first-use identity pin"
 );
 
 console.log("Browser key persistence, signed KEM identities, message signatures, and AES-GCM round trip passed.");

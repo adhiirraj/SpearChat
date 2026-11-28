@@ -1,5 +1,6 @@
 import base64
 import hashlib
+import json
 import os
 import sys
 import tempfile
@@ -105,11 +106,21 @@ class SpearChatBackendTests(unittest.IsolatedAsyncioTestCase):
         message_id = await router.route_dm(connected, sender["id"], payload)
         self.assertGreater(message_id, 0)
         self.assertEqual(len(target.messages), 1)
+        live_message = json.loads(target.messages[0])
+        self.assertEqual(live_message["senderPublicKey"], "sender-kem-public")
+        self.assertEqual(live_message["senderKemPublicKeySignature"], "sender-kem-certificate")
 
         history = db.fetch_dm_messages(sender["id"], recipient["id"])
         self.assertEqual(len(history), 1)
         self.assertEqual(history[0]["ciphertext"], "ciphertext-only")
+        self.assertEqual(history[0]["sender_public_key"], "sender-kem-public")
+        self.assertEqual(history[0]["sender_public_key_signature"], "sender-kem-certificate")
         self.assertEqual(set(history[0]["envelopes"]), {str(sender["id"]), str(recipient["id"])})
+
+        # Fetching the same thread again (as after a reload/reconnect) returns the stored message.
+        reloaded_history = db.fetch_dm_messages(recipient["id"], sender["id"])
+        self.assertEqual([row["id"] for row in reloaded_history], [message_id])
+        self.assertEqual(reloaded_history[0]["ciphertext"], "ciphertext-only")
 
     async def test_room_membership_is_required_and_messages_are_persisted(self):
         owner, _ = self.create_user("owner")
