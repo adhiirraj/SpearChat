@@ -1,56 +1,149 @@
-import db
 import json
 
+import db
+
+
+def _message_for_client(record):
+    return {
+        "type": "dm" if record["roomId"] is None else "room",
+        "id": record["id"],
+        "sender": record["sender"],
+        "senderId": record["senderId"],
+        "senderSignaturePublicKey": record["sender_signature_public_key"],
+        "recipientId": record["recipientId"],
+        "roomId": record["roomId"],
+        "timestamp": record["timestamp"],
+        "ciphertext": record["ciphertext"],
+        "nonce": record["nonce"],
+        "envelopes": record["envelopes"],
+        "signature": record["signature"],
+        "version": 1,
+    }
+
+
 async def handle_get_pk(connected, sender_id, target_username):
-    public_key = db.fetch_public_key(target_username)
-
-    if sender_id not in connected:
+    record = db.fetch_public_keys(target_username)
+    websocket = connected.get(sender_id)
+    if websocket is None:
         return
-
-    if public_key is None:
-        await connected[sender_id].send(json.dumps({
+    if not record or not record["public_key"] or not record["signature_public_key"]:
+        await websocket.send(json.dumps({
             "type": "pk_response",
             "username": target_username,
-            "public_key": None,
-            "error": "User not found or key not registered"
+            "error": "User has not registered an ML-KEM identity key",
         }))
         return
-
-    await connected[sender_id].send(json.dumps({
+    await websocket.send(json.dumps({
         "type": "pk_response",
-        "username": target_username,
-        "public_key": public_key
+        "username": record["username"],
+        "userId": record["id"],
+        "publicKey": record["public_key"],
+        "signaturePublicKey": record["signature_public_key"],
     }))
 
-async def route_dm(connected, sender_id, recipient_username, payload):
-    recipient = db.fetch_user_by_username(recipient_username)
-    
-    if not recipient:
-        if sender_id in connected:
-            await connected[sender_id].send(json.dumps({"error": "Recipient not found"}))
-        return
-        
-    recipient_id = recipient["id"]
-    if recipient_id in connected:
-        await connected[recipient_id].send(json.dumps(payload))
+
+async def route_dm(connected, sender_id, payload):
+    try:
+        recipient_id = int(payload["recipientId"])
+    except (KeyError, TypeError, ValueError):
+        raise ValueError("Invalid DM recipient")
+
+    recipient = db.fetch_user_by_id(recipient_id)
+    sender = db.fetch_user_by_id(sender_id)
+    if not recipient or not sender or recipient_id == sender_id:
+        raise ValueError("Invalid DM recipient")
+    envelopes = payload.get("envelopes")
+    required = {str(sender_id), str(recipient_id)}
+    if not isinstance(envelopes, dict) or set(envelopes) != required:
+        raise ValueError("A DM must contain exactly one encrypted key envelope for each participant")
+
+    message_id = db.add_message(
+        sender_id=sender_id,
+        ciphertext=payload.get("ciphertext"),
+        nonce=payload.get("nonce"),
+        timestamp=payload.get("timestamp"),
+        envelopes=envelopes,
+        recipient_id=recipient_id,
+        signature=payload.get("signature", ""),
+    )
+    outgoing = {
+        "type": "dm",
+        "id": message_id,
+        "sender": sender["username"],
+        "senderId": sender_id,
+        "senderSignaturePublicKey": sender["signature_public_key"],
+        "recipientId": recipient_id,
+        "roomId": None,
+        "timestamp": payload["timestamp"],
+        "ciphertext": payload["ciphertext"],
+        "nonce": payload["nonce"],
+        "envelopes": envelopes,
+        "signature": payload["signature"],
+        "version": 1,
+    }
+    target = connected.get(recipient_id)
+    if target:
+        await target.send(json.dumps(outgoing))
+    return message_id
+
 
 async def route_room(connected, sender_id, room_id, payload):
-    pass
+    try:
+        room_id = int(room_id)
+    except (TypeError, ValueError):
+        raise ValueError("Invalid room")
+    if not db.is_room_member(sender_id, room_id):
+        raise PermissionError("You are not a member of this room")
 
-async def route_typing(connected, sender_id, payload):
-    target = payload.get("to")
-    if not target:
+    members = db.fetch_room_members(room_id)
+    member_ids = {str(member["id"]) for member in members}
+    envelopes = payload.get("envelopes")
+    if not isinstance(envelopes, dict) or set(envelopes) != member_ids:
+        raise ValueError("A room message must contain an encrypted key envelope for every room member")
+
+    sender = db.fetch_user_by_id(sender_id)
+    message_id = db.add_message(
+        sender_id=sender_id,
+        ciphertext=payload.get("ciphertext"),
+        nonce=payload.get("nonce"),
+        timestamp=payload.get("timestamp"),
+        envelopes=envelopes,
+        room_id=room_id,
+        signature=payload.get("signature", ""),
+    )
+    outgoing = {
+        "type": "room",
+        "id": message_id,
+        "sender": sender["username"],
+        "senderId": sender_id,
+        "senderSignaturePublicKey": sender["signature_public_key"],
+        "recipientId": None,
+        "roomId": room_id,
+        "timestamp": payload["timestamp"],
+        "ciphertext": payload["ciphertext"],
+        "nonce": payload["nonce"],
+        "envelopes": envelopes,
+        "signature": payload["signature"],
+        "version": 1,
+    }
+    encoded = json.dumps(outgoing)
+    for member in members:
+        target = connected.get(member["id"])
+        if target and member["id"] != sender_id:
+            await target.send(encoded)
+    return message_id
+
+
+async def route_typing(connected, sender_id, target_username):
+    if not isinstance(target_username, str):
         return
-        
-    recipient = db.fetch_user_by_username(target)
-    if not recipient:
+    target_user = db.fetch_user_by_username(target_username.strip().lower())
+    sender = db.fetch_user_by_id(sender_id)
+    if not target_user or not sender:
         return
-        
-    recipient_id = recipient["id"]
-    if recipient_id in connected:
-        sender = next((u["username"] for u in db.fetch_all_users(0) if u["username"] == payload.get("sender")), payload.get("sender"))
-        # we can just use payload["sender"] instead of db lookup for simplicity, but let's trust payload for now as it's blind routing.
-        await connected[recipient_id].send(json.dumps({
+    target = connected.get(target_user["id"])
+    if target:
+        await target.send(json.dumps({
             "type": "typing",
-            "sender": payload.get("sender")
+            "sender": sender["username"],
         }))
