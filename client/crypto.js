@@ -1,5 +1,5 @@
-import { ml_kem768 } from "https://esm.sh/@noble/post-quantum@0.7.1/ml-kem.js";
-import { ml_dsa65 } from "https://esm.sh/@noble/post-quantum@0.7.1/ml-dsa.js";
+import { ml_kem768 } from "@noble/post-quantum/ml-kem.js";
+import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
 
 const cryptoState = (() => {
     const encoder = new TextEncoder();
