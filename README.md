@@ -5,7 +5,8 @@ SpearChat is a browser-based encrypted messaging prototype with direct messages 
 ## Security design
 
 - **Key encapsulation:** ML-KEM-768 (FIPS 203) creates a separate encrypted content-key envelope for each conversation member.
-- **Message encryption:** AES-256-GCM encrypts each message with a fresh random content key and nonce.
+- **KEM identity binding:** each ML-KEM public key is signed by that user's ML-DSA-65 identity key. Clients verify the certificate before encapsulating a message key, preventing a server from silently substituting a recipient's KEM key while keeping the signing key unchanged.
+- **Message encryption:** AES-256-GCM encrypts each message with a fresh random content key and nonce. HKDF-SHA-256 derives recipient-specific wrapping keys from each ML-KEM shared secret.
 - **Message signatures:** ML-DSA-65 (FIPS 204) signs message metadata, ciphertext, nonce, and recipient envelopes.
 - **Identity checking:** signing public keys are not pinned automatically. The UI displays each new contact's fingerprint; compare it with the contact through a separate trusted channel and explicitly approve the key. Changed pinned keys are rejected.
 - **Private-key storage:** ML-KEM and ML-DSA secret keys are encrypted in browser local storage with AES-256-GCM. The storage key is derived from the account password using PBKDF2-HMAC-SHA-256 with 600,000 iterations. Export the encrypted key-backup file and keep it private. The server never receives private keys or the backup password.
@@ -17,11 +18,13 @@ The pinned @noble/post-quantum 0.7.1 package is bundled into the served browser 
 
 ## Important limitations
 
-This is **not a security-audited messenger**. First-use identity keys are delivered by the server and pinned locally; a first-contact fingerprint must be compared out of band to detect a server-side key substitution. Browser local storage is only as safe as the user's browser profile and device. Anyone who can unlock the account password and obtain the encrypted backup may attempt offline password guessing.
+This is **not a security-audited messenger**. First-use identity keys are delivered by the server; compare a first-contact fingerprint through a separate trusted channel before explicitly pinning it. Browser local storage is only as safe as the user's browser profile and device. Anyone who obtains the encrypted backup can attempt offline password guessing. The current static-KEM design does **not provide forward secrecy**: compromise of a user's long-term ML-KEM private key can expose previously stored message envelopes for that key.
 
 The previous client used ECDH P-256 while labelling it Kyber. Existing legacy public keys are rotated to ML-KEM-768 on the first successful upgrade login. A prior browser-only private key from that old version was not persisted, so old live-session messages cannot be recovered. New ML-KEM accounts require their encrypted backup to restore keys on another browser or after local storage is cleared.
 
 File, image, and video transfer is not implemented in this repository version. Room creation, authenticated room membership, encrypted text messages, and offline message history are implemented.
+
+The old `database.db` file has been removed from the current branch and database files are now ignored by Git. Its historical Git blob is not erased by that deletion. If that file ever contained real users or sessions, treat its contents as potentially exposed and rotate affected credentials/sessions.
 
 ## Run locally
 
