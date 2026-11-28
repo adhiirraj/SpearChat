@@ -39,6 +39,7 @@ async def handle_get_pk(connected, sender_id, target_username):
         "userId": record["id"],
         "publicKey": record["public_key"],
         "signaturePublicKey": record["signature_public_key"],
+        "kemPublicKeySignature": record["public_key_signature"],
     }))
 
 
