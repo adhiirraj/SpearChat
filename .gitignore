@@ -34,3 +34,9 @@ Thumbs.db
 # JavaScript build artifacts
 node_modules/
 client/crypto.bundle.js
+
+# Local environment and Neon project credentials
+.env
+.env.*
+!.env.example
+.neon
