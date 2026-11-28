@@ -30,3 +30,7 @@ Thumbs.db
 *.db
 *.sqlite
 *.sqlite3
+
+# JavaScript build artifacts
+node_modules/
+client/crypto.bundle.js
