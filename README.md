@@ -13,7 +13,7 @@ SpearChat is a browser-based encrypted messaging prototype with direct messages 
 - **Sessions:** session tokens are stored as SHA-256 digests in SQLite.
 - **Messages:** the server stores ciphertext and per-user key envelopes only. DM and room membership is checked server-side; offline messages can be fetched later.
 
-The browser loads the pinned @noble/post-quantum 0.7.1 ESM package for ML-KEM-768 and ML-DSA-65. An internet connection is required to load this dependency.
+The pinned @noble/post-quantum 0.7.1 package is bundled into the served browser module during the Render build; the app does not load executable cryptography code from a runtime CDN.
 
 ## Important limitations
 
@@ -30,6 +30,8 @@ Create a virtual environment, then install:
     python -m venv .venv
     source .venv/bin/activate
     pip install -r requirements.txt
+    npm install
+    npm run build
     python server/main.py
 
 Open http://localhost:10000 (or the PORT you configured). WebSocket traffic uses /ws.
