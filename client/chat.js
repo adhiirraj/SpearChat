@@ -13,6 +13,10 @@ const chat = {
         try {
             const peer = await app.getRecipientPublicKey(username);
             chat.activeRecipientId = peer.userId;
+            const firstUse = window.cryptoState.trustIdentity(peer.username, peer.signaturePublicKey);
+            const fingerprint = await window.cryptoState.fingerprint(peer.signaturePublicKey);
+            ui.showPeerFingerprint(peer.username, fingerprint);
+            if (firstUse) ui.showStatus("First contact: compare " + peer.username + "'s signing-key fingerprint through a separate trusted channel.", true);
         } catch (error) {
             ui.showStatus(error.message, true);
         }
@@ -67,7 +71,16 @@ const chat = {
                 const members = await app.getRoomMembers(chat.activeRoomId);
                 const recipients = {};
                 for (const member of members) {
-                    if (!member.public_key) throw new Error(member.username + " has not registered an ML-KEM key");
+                    if (!member.public_key || !member.signature_public_key) {
+                        throw new Error(member.username + " has not registered ML-KEM / ML-DSA keys");
+                    }
+                    if (member.id !== auth.userId) {
+                        const firstUse = window.cryptoState.trustIdentity(member.username, member.signature_public_key);
+                        if (firstUse) {
+                            const fp = await window.cryptoState.fingerprint(member.signature_public_key);
+                            ui.showStatus("First contact with " + member.username + ". Verify fingerprint: " + fp, true);
+                        }
+                    }
                     recipients[String(member.id)] = member.public_key;
                 }
                 encrypted = await window.cryptoState.encryptMessage(
@@ -102,7 +115,7 @@ const chat = {
         }
     },
 
-    receive: async (message) => {
+    receive: async (message, forceDisplay = false) => {
         try {
             await window.cryptoState.verifyMessage(
                 message,
@@ -116,7 +129,7 @@ const chat = {
                     message.senderId === auth.userId && message.recipientId === chat.activeRecipientId
                 )) ||
                 (message.type === "room" && Number(message.roomId) === Number(chat.activeRoomId));
-            if (isActive) {
+            if (isActive || forceDisplay) {
                 ui.appendMessage(message.sender, plaintext, message.timestamp, "text", message.senderId === auth.userId);
                 ui.hideTypingIndicator();
             } else {
@@ -131,7 +144,7 @@ const chat = {
     renderHistory: async (messages) => {
         ui.clearMessages();
         for (const message of messages) {
-            await chat.receive(message);
+            await chat.receive(message, true);
         }
     }
 };
