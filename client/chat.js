@@ -212,20 +212,32 @@ const chat = {
     },
 
     receive: async (message, forceDisplay = false) => {
+        let verification;
         try {
-            const verification = await window.cryptoState.verifyMessage(
+            verification = await window.cryptoState.verifyMessage(
                 message,
                 message.senderSignaturePublicKey,
                 message.sender
             );
-            if (verification.firstSeen) {
-                const fingerprint = await window.cryptoState.fingerprint(message.senderSignaturePublicKey);
-                ui.showPeerFingerprint(message.sender, fingerprint, true);
-                ui.showStatus(
-                    message.sender + "'s first valid message signature was verified and the identity key was pinned automatically. Compare the fingerprint out of band for stronger first-contact assurance.",
-                    false
-                );
-            }
+        } catch (error) {
+            ui.appendMessage("SECURITY", "MESSAGE BLOCKED — " + error.message, message.timestamp, "text", false);
+            ui.showStatus(
+                "This message failed automatic signature or identity verification and was not decrypted. " + error.message,
+                true
+            );
+            return;
+        }
+
+        if (verification.firstSeen) {
+            const fingerprint = await window.cryptoState.fingerprint(message.senderSignaturePublicKey);
+            ui.showPeerFingerprint(message.sender, fingerprint, true);
+            ui.showStatus(
+                message.sender + "'s message signature and KEM identity certificate were verified. The signing key was pinned automatically on first use. Compare the fingerprint out of band for stronger first-contact assurance.",
+                false
+            );
+        }
+
+        try {
             const plaintext = await window.cryptoState.decryptMessage(message, auth.userId);
             const isActive =
                 (message.type === "dm" && (
@@ -240,21 +252,13 @@ const chat = {
                 ui.showStatus("New encrypted message from " + message.sender + ". Open the conversation to view it.", false);
             }
         } catch (error) {
-            if (message.senderSignaturePublicKey) {
-                try {
-                    const fingerprint = await window.cryptoState.fingerprint(message.senderSignaturePublicKey);
-                    const trusted = window.cryptoState.isTrustedIdentity(message.sender, message.senderSignaturePublicKey);
-                    ui.showPeerFingerprint(message.sender, fingerprint, !trusted, message.senderSignaturePublicKey);
-                } catch {}
-            }
-            ui.appendMessage("SECURITY", "MESSAGE HIDDEN — " + error.message, message.timestamp, "text", false);
+            ui.appendMessage("SECURITY", "DECRYPTION FAILED — " + error.message, message.timestamp, "text", false);
             ui.showStatus(
-                "This message failed automatic authenticity verification and was not decrypted. " + error.message,
+                "The sender's signature and identity were verified, but this message could not be decrypted for this account. " + error.message,
                 true
             );
         }
     },
-
     renderHistory: async (messages, context = {}) => {
         // Ignore a delayed history response if the user has already opened another conversation.
         if (context.username &&
