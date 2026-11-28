@@ -28,30 +28,31 @@
                 </form>
             </div>
         </div>
-        
+
         <!-- Main Chat View (3 Columns) -->
         <div id="chat-view" class="view hidden">
-            
             <!-- Left Panel: Sidebar -->
             <div id="sidebar" class="panel">
                 <div id="logo">
                     <h1>SPEARCHAT</h1>
                 </div>
-                
+
                 <div class="section-label">ROOMS</div>
                 <div id="rooms-section">
                     <!-- populated by JS -->
                 </div>
-                
+
                 <div class="section-label">DIRECT MESSAGES</div>
                 <div id="dms-section">
                     <!-- populated by JS -->
                 </div>
-                
-                <button id="new-conv">+ CREATE ENCRYPTED ROOM</button>
-                <button id="export-key-backup" type="button">EXPORT ENCRYPTED KEY BACKUP</button>
+
+                <div class="sidebar-actions">
+                    <button id="new-conv">+ CREATE ENCRYPTED ROOM</button>
+                    <button id="export-key-backup" type="button">EXPORT ENCRYPTED KEY BACKUP</button>
+                </div>
             </div>
-            
+
             <!-- Center Panel: Chat -->
             <div id="chat-panel" class="panel">
                 <div id="chat-header">
@@ -62,41 +63,39 @@
                     <button id="trust-peer-key" type="button" class="hidden">TRUST KEY AFTER OUT-OF-BAND VERIFICATION</button>
                     <div id="app-status" class="hidden" role="status"></div>
                 </div>
-                
+
                 <div id="messages">
                     <!-- populated by JS -->
                 </div>
-                
+
                 <div id="typing-indicator" class="hidden"></div>
-                
+
                 <div id="input-bar">
                     <button id="attach-btn" title="Attach file">[+]</button>
                     <input id="chat-input" placeholder="TYPE A MESSAGE..." autocomplete="off">
                     <button id="send-btn" onclick="chat.sendForm(event)">SEND</button>
                 </div>
             </div>
-            
+
             <!-- Right Panel: Info -->
             <div id="right-panel" class="panel">
                 <div class="section-label">MEMBERS <a href="#" class="see-all">SEE ALL</a></div>
                 <div id="members">
                     <!-- populated by JS -->
                 </div>
-                
+
                 <div class="section-label">SHARED MEDIA <a href="#" class="see-all">SEE ALL</a></div>
                 <div id="shared-media">
                     <!-- populated by JS -->
                 </div>
-                
+
                 <div class="section-label">FILES <a href="#" class="see-all">SEE ALL</a></div>
                 <div id="files">
                     <!-- populated by JS -->
                 </div>
             </div>
-            
         </div>
     </div>
-    
 
     <script src="ui.js"></script>
     <script type="module" src="crypto.bundle.js"></script>
