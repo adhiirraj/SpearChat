@@ -13,10 +13,10 @@ const chat = {
         try {
             const peer = await app.getRecipientPublicKey(username);
             chat.activeRecipientId = peer.userId;
-            const firstUse = window.cryptoState.trustIdentity(peer.username, peer.signaturePublicKey);
+            const trusted = window.cryptoState.isTrustedIdentity(peer.username, peer.signaturePublicKey);
             const fingerprint = await window.cryptoState.fingerprint(peer.signaturePublicKey);
-            ui.showPeerFingerprint(peer.username, fingerprint);
-            if (firstUse) ui.showStatus("First contact: compare " + peer.username + "'s signing-key fingerprint through a separate trusted channel.", true);
+            ui.showPeerFingerprint(peer.username, fingerprint, !trusted, peer.signaturePublicKey);
+            if (!trusted) ui.showStatus("First contact: compare this signing-key fingerprint through a separate trusted channel, then explicitly trust it.", true);
         } catch (error) {
             ui.showStatus(error.message, true);
         }
@@ -75,10 +75,11 @@ const chat = {
                         throw new Error(member.username + " has not registered ML-KEM / ML-DSA keys");
                     }
                     if (member.id !== auth.userId) {
-                        const firstUse = window.cryptoState.trustIdentity(member.username, member.signature_public_key);
-                        if (firstUse) {
+                        const trusted = window.cryptoState.isTrustedIdentity(member.username, member.signature_public_key);
+                        if (!trusted) {
                             const fp = await window.cryptoState.fingerprint(member.signature_public_key);
-                            ui.showStatus("First contact with " + member.username + ". Verify fingerprint: " + fp, true);
+                            ui.showPeerFingerprint(member.username, fp, true, member.signature_public_key);
+                            throw new Error("Verify and explicitly trust " + member.username + "'s signing-key fingerprint before sending to this room.");
                         }
                     }
                     recipients[String(member.id)] = member.public_key;
@@ -94,6 +95,11 @@ const chat = {
             } else if (chat.activeRecipient) {
                 const peer = await app.getRecipientPublicKey(chat.activeRecipient);
                 chat.activeRecipientId = peer.userId;
+                if (!window.cryptoState.isTrustedIdentity(peer.username, peer.signaturePublicKey)) {
+                    const fp = await window.cryptoState.fingerprint(peer.signaturePublicKey);
+                    ui.showPeerFingerprint(peer.username, fp, true, peer.signaturePublicKey);
+                    throw new Error("Verify and explicitly trust this contact's signing-key fingerprint before sending.");
+                }
                 const recipients = {
                     [String(auth.userId)]: app.myKeys.kemPublicKeyBase64,
                     [String(peer.userId)]: peer.publicKey
@@ -136,8 +142,15 @@ const chat = {
                 ui.showStatus("New encrypted message from " + message.sender + ". Open the conversation to view it.", false);
             }
         } catch (error) {
+            if (message.senderSignaturePublicKey) {
+                try {
+                    const fingerprint = await window.cryptoState.fingerprint(message.senderSignaturePublicKey);
+                    const trusted = window.cryptoState.isTrustedIdentity(message.sender, message.senderSignaturePublicKey);
+                    ui.showPeerFingerprint(message.sender, fingerprint, !trusted, message.senderSignaturePublicKey);
+                } catch {}
+            }
             ui.appendMessage("SECURITY", "Message hidden: " + error.message, message.timestamp, "text", false);
-            ui.showStatus("Message authenticity or key verification failed. Do not trust this message until the sender's fingerprint is verified.", true);
+            ui.showStatus("Message authenticity or key verification failed. Compare the sender's fingerprint out of band and explicitly trust it before retrying.", true);
         }
     },
 
