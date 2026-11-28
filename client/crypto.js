@@ -1,162 +1,304 @@
-/**
- * crypto.js -- Phase 3 E2EE
- *
- * Uses:
- *   - WebCrypto API ECDH (acting as KEM)
- *   - WebCrypto API AES-256-GCM (built-in)
- *
- * Secret keys NEVER leave the browser tab.
- */
+import { ml_kem768 } from "https://esm.sh/@noble/post-quantum@0.7.1/ml-kem.js";
+import { ml_dsa65 } from "https://esm.sh/@noble/post-quantum@0.7.1/ml-dsa.js";
 
 const cryptoState = (() => {
-    // -- Base64 Helpers
-    function toBase64(buffer) {
-        let binary = '';
-        const bytes = new Uint8Array(buffer);
-        const len = bytes.byteLength;
-        for (let i = 0; i < len; i++) {
-            binary += String.fromCharCode(bytes[i]);
+    const encoder = new TextEncoder();
+    const decoder = new TextDecoder();
+    const STORAGE_PREFIX = "spearchat.keys.v2.";
+    const TRUST_PREFIX = "spearchat.trusted-signing-keys.v1.";
+    const KDF_ITERATIONS = 600000;
+
+    function toBase64(input) {
+        const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
+        let binary = "";
+        for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+            binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
         }
-        return window.btoa(binary);
+        return btoa(binary);
     }
 
-    function fromBase64(base64) {
-        const binary_string = window.atob(base64);
-        const len = binary_string.length;
-        const bytes = new Uint8Array(len);
-        for (let i = 0; i < len; i++) {
-            bytes[i] = binary_string.charCodeAt(i);
+    function fromBase64(value) {
+        if (typeof value !== "string" || value.length > 20000) throw new Error("Invalid encoded key material");
+        const binary = atob(value);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+        return bytes;
+    }
+
+    function canonicalMessage(message) {
+        const envelopes = {};
+        for (const key of Object.keys(message.envelopes || {}).sort((a, b) => Number(a) - Number(b))) {
+            envelopes[key] = message.envelopes[key];
         }
-        return bytes.buffer;
+        return JSON.stringify({
+            version: 1,
+            senderId: Number(message.senderId),
+            recipientId: message.recipientId == null ? null : Number(message.recipientId),
+            roomId: message.roomId == null ? null : Number(message.roomId),
+            timestamp: String(message.timestamp),
+            ciphertext: String(message.ciphertext),
+            nonce: String(message.nonce),
+            envelopes
+        });
     }
 
-    const curve = 'P-256';
-
-    // -- Keypair generation
-    async function generateKeypair() {
-        const keyPair = await window.crypto.subtle.generateKey(
-            { name: "ECDH", namedCurve: curve },
-            true,
-            ["deriveBits"]
+    async function deriveStorageKey(password, salt, iterations = KDF_ITERATIONS) {
+        const material = await crypto.subtle.importKey(
+            "raw", encoder.encode(password), "PBKDF2", false, ["deriveKey"]
         );
-        const publicKeyBuffer = await window.crypto.subtle.exportKey("raw", keyPair.publicKey);
-        
-        return {
-            pk: new Uint8Array(publicKeyBuffer),
-            sk: keyPair.privateKey, // CryptoKey object
-            publicKeyBase64: toBase64(publicKeyBuffer)
-        };
-    }
-
-    // -- Encapsulation
-    async function encapsulate(recipientPublicKeyBase64) {
-        const recipientPKBuffer = fromBase64(recipientPublicKeyBase64);
-        const recipientKey = await window.crypto.subtle.importKey(
-            "raw",
-            recipientPKBuffer,
-            { name: "ECDH", namedCurve: curve },
-            true,
-            []
-        );
-
-        // Generate ephemeral keypair
-        const ephemKeyPair = await window.crypto.subtle.generateKey(
-            { name: "ECDH", namedCurve: curve },
-            true,
-            ["deriveBits"]
-        );
-        const ephemPublicKeyBuffer = await window.crypto.subtle.exportKey("raw", ephemKeyPair.publicKey);
-
-        // Derive shared secret
-        const sharedSecretBuffer = await window.crypto.subtle.deriveBits(
-            { name: "ECDH", public: recipientKey },
-            ephemKeyPair.privateKey,
-            256
-        );
-
-        return {
-            ciphertext: toBase64(ephemPublicKeyBuffer),
-            sharedSecret: new Uint8Array(sharedSecretBuffer)
-        };
-    }
-
-    // -- Decapsulation
-    async function decapsulate(kyberCiphertextBase64, secretKey) {
-        const ephemPKBuffer = fromBase64(kyberCiphertextBase64);
-        const ephemKey = await window.crypto.subtle.importKey(
-            "raw",
-            ephemPKBuffer,
-            { name: "ECDH", namedCurve: curve },
-            true,
-            []
-        );
-
-        const sharedSecretBuffer = await window.crypto.subtle.deriveBits(
-            { name: "ECDH", public: ephemKey },
-            secretKey,
-            256
-        );
-
-        return new Uint8Array(sharedSecretBuffer);
-    }
-
-    // -- AES Key Derivation
-    async function deriveAESKey(sharedSecret) {
-        return await window.crypto.subtle.importKey(
-            'raw',
-            sharedSecret,
-            { name: 'AES-GCM' },
+        return crypto.subtle.deriveKey(
+            { name: "PBKDF2", hash: "SHA-256", salt, iterations },
+            material,
+            { name: "AES-GCM", length: 256 },
             false,
-            ['encrypt', 'decrypt']
+            ["encrypt", "decrypt"]
         );
     }
 
-    // -- Encrypt
-    async function encryptMessage(plaintext, recipientPublicKeyBase64) {
-        const { ciphertext: kyberCT, sharedSecret } = await encapsulate(recipientPublicKeyBase64);
-        
-        const aesKey = await deriveAESKey(sharedSecret);
-        
-        const nonce = window.crypto.getRandomValues(new Uint8Array(12));
-        const encodedPlaintext = new TextEncoder().encode(plaintext);
-        
-        const ciphertextBytes = await window.crypto.subtle.encrypt(
-            { name: 'AES-GCM', iv: nonce },
-            aesKey,
-            encodedPlaintext
-        );
-
+    async function encryptBundle(username, password, keyBundle) {
+        const salt = crypto.getRandomValues(new Uint8Array(16));
+        const iv = crypto.getRandomValues(new Uint8Array(12));
+        const storageKey = await deriveStorageKey(password, salt);
+        const plaintext = encoder.encode(JSON.stringify({
+            kemPublicKey: toBase64(keyBundle.kemPublicKey),
+            kemSecretKey: toBase64(keyBundle.kemSecretKey),
+            signaturePublicKey: toBase64(keyBundle.signaturePublicKey),
+            signatureSecretKey: toBase64(keyBundle.signatureSecretKey)
+        }));
+        const encrypted = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, storageKey, plaintext);
         return {
-            kyberCiphertext: kyberCT,
-            ciphertext: toBase64(ciphertextBytes),
-            nonce: toBase64(nonce)
+            format: "spearchat-key-backup-v2",
+            username,
+            kdf: "PBKDF2-SHA256",
+            iterations: KDF_ITERATIONS,
+            salt: toBase64(salt),
+            iv: toBase64(iv),
+            ciphertext: toBase64(new Uint8Array(encrypted))
         };
     }
 
-    // -- Decrypt
-    async function decryptMessage(kyberCiphertextBase64, ciphertextBase64, nonceBase64, secretKey) {
-        const sharedSecret = await decapsulate(kyberCiphertextBase64, secretKey);
-        
-        const aesKey = await deriveAESKey(sharedSecret);
-        
-        const ciphertext = fromBase64(ciphertextBase64);
-        const nonce = fromBase64(nonceBase64);
-        
-        const plaintextBytes = await window.crypto.subtle.decrypt(
-            { name: 'AES-GCM', iv: nonce },
-            aesKey,
-            ciphertext
-        );
-
-        return new TextDecoder().decode(plaintextBytes);
+    async function decryptBundle(record, password) {
+        if (!record || record.format !== "spearchat-key-backup-v2" ||
+            record.kdf !== "PBKDF2-SHA256" ||
+            !Number.isInteger(record.iterations) ||
+            record.iterations < 600000 || record.iterations > 2000000) {
+            throw new Error("Unsupported or invalid encrypted key backup");
+        }
+        const storageKey = await deriveStorageKey(password, fromBase64(record.salt), record.iterations);
+        let plaintext;
+        try {
+            plaintext = await crypto.subtle.decrypt(
+                { name: "AES-GCM", iv: fromBase64(record.iv) },
+                storageKey,
+                fromBase64(record.ciphertext)
+            );
+        } catch {
+            throw new Error("Could not unlock your private keys. Check your password or restore the correct backup.");
+        }
+        const decoded = JSON.parse(decoder.decode(plaintext));
+        const bundle = {
+            kemPublicKey: fromBase64(decoded.kemPublicKey),
+            kemSecretKey: fromBase64(decoded.kemSecretKey),
+            signaturePublicKey: fromBase64(decoded.signaturePublicKey),
+            signatureSecretKey: fromBase64(decoded.signatureSecretKey)
+        };
+        if (bundle.kemPublicKey.length !== 1184 || bundle.kemSecretKey.length !== 2400 ||
+            bundle.signaturePublicKey.length !== 1952 || bundle.signatureSecretKey.length !== 4032) {
+            throw new Error("Key backup has unexpected ML-KEM / ML-DSA key lengths");
+        }
+        return bundle;
     }
 
-    // -- Public API
+    async function loadOrCreate(username, password, remoteKeys = {}) {
+        if (!username || !password) throw new Error("Login credentials are required to unlock your keys");
+        const storageKey = STORAGE_PREFIX + username.toLowerCase();
+        const stored = localStorage.getItem(storageKey);
+        let bundle;
+
+        if (stored) {
+            const record = JSON.parse(stored);
+            bundle = await decryptBundle(record, password);
+        } else {
+            const remoteKem = remoteKeys.kemPublicKey || "";
+            const remoteSig = remoteKeys.signaturePublicKey || "";
+            if (remoteKem && fromBase64(remoteKem).length === 1184 &&
+                remoteSig && fromBase64(remoteSig).length === 1952) {
+                throw new Error("Your server has an ML-KEM identity key but this browser has no private-key backup. Import your encrypted key backup before continuing.");
+            }
+            const kem = ml_kem768.keygen();
+            const signature = ml_dsa65.keygen();
+            bundle = {
+                kemPublicKey: kem.publicKey,
+                kemSecretKey: kem.secretKey,
+                signaturePublicKey: signature.publicKey,
+                signatureSecretKey: signature.secretKey
+            };
+            const record = await encryptBundle(username.toLowerCase(), password, bundle);
+            localStorage.setItem(storageKey, JSON.stringify(record));
+        }
+
+        const kemPublicKey = toBase64(bundle.kemPublicKey);
+        const signaturePublicKey = toBase64(bundle.signaturePublicKey);
+        if (remoteKeys.kemPublicKey && remoteKeys.kemPublicKey !== kemPublicKey) {
+            throw new Error("Your local ML-KEM key does not match the server identity. Login stopped to prevent silent key replacement.");
+        }
+        if (remoteKeys.signaturePublicKey && remoteKeys.signaturePublicKey !== signaturePublicKey) {
+            throw new Error("Your local ML-DSA key does not match the server identity. Login stopped to prevent silent key replacement.");
+        }
+
+        return {
+            ...bundle,
+            kemPublicKeyBase64: kemPublicKey,
+            signaturePublicKeyBase64: signaturePublicKey
+        };
+    }
+
+    async function importBackupFile(file, username) {
+        if (!file || file.size > 100000) throw new Error("Backup file is missing or too large");
+        const record = JSON.parse(await file.text());
+        if (record.username !== username.trim().toLowerCase()) {
+            throw new Error("This encrypted key backup belongs to a different username");
+        }
+        if (record.format !== "spearchat-key-backup-v2") throw new Error("Unsupported key backup format");
+        localStorage.setItem(STORAGE_PREFIX + record.username, JSON.stringify(record));
+    }
+
+    function exportBackup(username) {
+        const record = localStorage.getItem(STORAGE_PREFIX + username.toLowerCase());
+        if (!record) throw new Error("No encrypted key backup is stored in this browser");
+        const blob = new Blob([record], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = "spearchat-" + username.toLowerCase() + "-key-backup.json";
+        link.click();
+        URL.revokeObjectURL(url);
+    }
+
+    async function deriveWrappingKey(sharedSecret, salt) {
+        const material = await crypto.subtle.importKey("raw", sharedSecret, "HKDF", false, ["deriveKey"]);
+        return crypto.subtle.deriveKey(
+            { name: "HKDF", hash: "SHA-256", salt, info: encoder.encode("SpearChat message-key wrap v1") },
+            material,
+            { name: "AES-GCM", length: 256 },
+            false,
+            ["encrypt", "decrypt"]
+        );
+    }
+
+    async function encryptMessage(plaintext, recipients, senderId, recipientId = null, roomId = null) {
+        if (typeof plaintext !== "string" || !plaintext.length || encoder.encode(plaintext).length > 16000) {
+            throw new Error("Message must contain 1–16,000 UTF-8 bytes");
+        }
+        const contentKeyBytes = crypto.getRandomValues(new Uint8Array(32));
+        const contentKey = await crypto.subtle.importKey(
+            "raw", contentKeyBytes, { name: "AES-GCM" }, false, ["encrypt"]
+        );
+        const nonce = crypto.getRandomValues(new Uint8Array(12));
+        const ciphertext = new Uint8Array(await crypto.subtle.encrypt(
+            { name: "AES-GCM", iv: nonce }, contentKey, encoder.encode(plaintext)
+        ));
+        const envelopes = {};
+
+        const recipientEntries = Object.entries(recipients).sort((a, b) => Number(a[0]) - Number(b[0]));
+        if (!recipientEntries.length || recipientEntries.length > 50) {
+            throw new Error("Invalid message recipient set");
+        }
+
+        for (const [userId, publicKeyBase64] of recipientEntries) {
+            const { cipherText, sharedSecret } = ml_kem768.encapsulate(fromBase64(publicKeyBase64));
+            const salt = crypto.getRandomValues(new Uint8Array(32));
+            const wrapNonce = crypto.getRandomValues(new Uint8Array(12));
+            const wrappingKey = await deriveWrappingKey(sharedSecret, salt);
+            const wrappedKey = new Uint8Array(await crypto.subtle.encrypt(
+                { name: "AES-GCM", iv: wrapNonce }, wrappingKey, contentKeyBytes
+            ));
+            envelopes[String(userId)] = {
+                kemCiphertext: toBase64(cipherText),
+                salt: toBase64(salt),
+                wrapNonce: toBase64(wrapNonce),
+                wrappedKey: toBase64(wrappedKey)
+            };
+        }
+
+        const unsigned = {
+            version: 1,
+            senderId: Number(senderId),
+            recipientId: recipientId == null ? null : Number(recipientId),
+            roomId: roomId == null ? null : Number(roomId),
+            timestamp: new Date().toISOString(),
+            ciphertext: toBase64(ciphertext),
+            nonce: toBase64(nonce),
+            envelopes
+        };
+        const signature = ml_dsa65.sign(encoder.encode(canonicalMessage(unsigned)), this.keys.signatureSecretKey);
+        return { ...unsigned, signature: toBase64(signature) };
+    }
+
+    async function verifyMessage(message, signaturePublicKeyBase64, senderUsername) {
+        const trusted = JSON.parse(localStorage.getItem(TRUST_PREFIX + "map") || "{}");
+        const current = signaturePublicKeyBase64;
+        const previous = trusted[String(senderUsername).toLowerCase()];
+        if (previous && previous !== current) {
+            throw new Error("The sender's identity-signing key has changed. Verify their fingerprint out of band.");
+        }
+        if (!previous) {
+            trusted[String(senderUsername).toLowerCase()] = current;
+            localStorage.setItem(TRUST_PREFIX + "map", JSON.stringify(trusted));
+        }
+        const valid = ml_dsa65.verify(
+            fromBase64(message.signature),
+            encoder.encode(canonicalMessage(message)),
+            fromBase64(signaturePublicKeyBase64)
+        );
+        if (!valid) throw new Error("Message signature verification failed");
+        return true;
+    }
+
+    async function decryptMessage(message, userId) {
+        const envelope = message.envelopes && message.envelopes[String(userId)];
+        if (!envelope) throw new Error("No encrypted key envelope for this account");
+        const sharedSecret = ml_kem768.decapsulate(
+            fromBase64(envelope.kemCiphertext), this.keys.kemSecretKey
+        );
+        const wrappingKey = await deriveWrappingKey(sharedSecret, fromBase64(envelope.salt));
+        const contentKeyBytes = await crypto.subtle.decrypt(
+            { name: "AES-GCM", iv: fromBase64(envelope.wrapNonce) },
+            wrappingKey,
+            fromBase64(envelope.wrappedKey)
+        );
+        const contentKey = await crypto.subtle.importKey(
+            "raw", contentKeyBytes, { name: "AES-GCM" }, false, ["decrypt"]
+        );
+        const plaintext = await crypto.subtle.decrypt(
+            { name: "AES-GCM", iv: fromBase64(message.nonce) },
+            contentKey,
+            fromBase64(message.ciphertext)
+        );
+        return decoder.decode(plaintext);
+    }
+
+    function setKeys(bundle) {
+        this.keys = bundle;
+    }
+
+    async function fingerprint(publicKeyBase64) {
+        const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", fromBase64(publicKeyBase64)));
+        return Array.from(digest.slice(0, 16)).map(x => x.toString(16).padStart(2, "0")).join(":");
+    }
+
     return {
-        generateKeypair,
+        loadOrCreate,
+        importBackupFile,
+        exportBackup,
         encryptMessage,
         decryptMessage,
+        verifyMessage,
+        setKeys,
+        fingerprint,
         toBase64,
         fromBase64
     };
 })();
+
+window.cryptoState = cryptoState;
