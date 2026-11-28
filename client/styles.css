@@ -357,3 +357,90 @@ button:hover {
     justify-content: center;
     font-size: 0.7rem;
 }
+
+/* Security and connection status */
+#key-backup-file {
+    display: none;
+}
+
+#import-key-backup,
+#export-key-backup,
+#new-conv {
+    width: 100%;
+    margin-top: 8px;
+    border: 2px solid var(--border-color);
+    background: transparent;
+    color: var(--text-primary);
+    padding: 12px;
+    font-size: 0.75rem;
+}
+
+#app-status {
+    padding: 10px 14px;
+    margin-top: 8px;
+    border: 1px solid var(--border-color);
+    font-size: 0.7rem;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+
+#app-status[data-error="true"] {
+    background: var(--bg-white);
+    color: var(--text-inverted);
+}
+
+#connection-status,
+#identity-fingerprint {
+    display: block;
+    margin-top: 4px;
+    font-size: 0.62rem;
+    color: #aaa;
+    overflow-wrap: anywhere;
+}
+
+.list-item {
+    display: flex;
+    width: 100%;
+    text-align: left;
+    align-items: center;
+    gap: 10px;
+    padding: 10px;
+    border: 0;
+    border-bottom: 1px solid #444;
+    background: transparent;
+    color: var(--text-primary);
+    cursor: pointer;
+}
+
+.list-item:hover,
+.list-item:focus-visible {
+    background: #171717;
+    outline: 1px solid var(--border-color);
+}
+
+.item-info {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.item-name,
+.item-preview {
+    overflow-wrap: anywhere;
+}
+
+.item-preview {
+    font-size: 0.65rem;
+    color: #888;
+}
+
+@media (max-width: 800px) {
+    #identity-fingerprint {
+        max-width: 100%;
+    }
+    .auth-card {
+        width: min(94vw, 440px);
+        padding: 24px;
+    }
+}
