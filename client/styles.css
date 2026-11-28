@@ -429,13 +429,28 @@ button:hover {
 }
 
 /* Right Panel Elements */
-#members, #shared-media, #files {
-    padding: 20px;
+#members {
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 16px;
     display: flex;
     flex-direction: column;
+    align-content: start;
     gap: 10px;
-    min-height: 0;
     overflow-y: auto;
+}
+
+.section-meta {
+    color: #888;
+    font-size: 0.72rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.members-empty {
+    margin: 0;
+    color: #777;
+    font-size: 0.7rem;
+    line-height: 1.6;
 }
 
 .member-row, .file-row {
