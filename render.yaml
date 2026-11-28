@@ -4,7 +4,7 @@ services:
     runtime: python
     plan: starter
     branch: main
-    buildCommand: pip install -r requirements.txt && npm install --ignore-scripts --no-audit --no-fund && npm run build
+    buildCommand: pip install -r requirements.txt && npm install --no-audit --no-fund && npm run build
     startCommand: python server/main.py
     healthCheckPath: /healthz
     autoDeployTrigger: commit
