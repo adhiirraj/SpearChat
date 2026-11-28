@@ -83,7 +83,15 @@ const chat = {
         chat.activeRecipientId = null;
         chat.activeRoomId = Number(roomId);
         ui.setActiveChat(name, "ENCRYPTED ROOM");
-        if (fetchMembers || !app.roomMembers[roomId]) {
+
+        const cachedMembers = app.roomMembers[Number(roomId)];
+        if (Array.isArray(cachedMembers)) {
+            ui.renderMembers(cachedMembers);
+        } else {
+            ui.renderMembers([], "LOADING ROOM MEMBERS...");
+        }
+
+        if (fetchMembers || !Array.isArray(cachedMembers)) {
             app.ws.send(JSON.stringify({ type: "get_room_members", roomId: Number(roomId) }));
         }
         app.ws.send(JSON.stringify({ type: "fetch_room", roomId: Number(roomId) }));
