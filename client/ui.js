@@ -27,11 +27,27 @@ const ui = {
     showFingerprint: (fingerprint) => {
         const element = document.getElementById("identity-fingerprint");
         if (element) element.textContent = "YOUR SIGNING KEY FINGERPRINT: " + fingerprint;
+        const button = document.getElementById("trust-peer-key");
+        if (button) button.classList.add("hidden");
     },
 
-    showPeerFingerprint: (username, fingerprint) => {
+    showPeerFingerprint: (username, fingerprint, needsTrust, signaturePublicKey) => {
         const element = document.getElementById("identity-fingerprint");
         if (element) element.textContent = username.toUpperCase() + " SIGNING KEY: " + fingerprint + " — VERIFY OUT OF BAND";
+        const button = document.getElementById("trust-peer-key");
+        if (!button) return;
+        button.dataset.username = username;
+        button.dataset.publicKey = signaturePublicKey;
+        button.classList.toggle("hidden", !needsTrust);
+        button.onclick = () => {
+            try {
+                window.cryptoState.trustIdentity(button.dataset.username, button.dataset.publicKey);
+                button.classList.add("hidden");
+                ui.showStatus("Identity key pinned for " + button.dataset.username + ". Messages signed by a different key will be blocked. Keep the fingerprint comparison record.", false);
+            } catch (error) {
+                ui.showStatus(error.message, true);
+            }
+        };
     },
 
     showChat: () => {
