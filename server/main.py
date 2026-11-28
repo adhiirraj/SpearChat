@@ -331,6 +331,8 @@ def _serialize_message(row, message_type):
         "sender": row["sender"],
         "senderId": row["senderId"],
         "senderSignaturePublicKey": row["sender_signature_public_key"],
+        "senderPublicKey": row["sender_public_key"],
+        "senderKemPublicKeySignature": row["sender_public_key_signature"],
         "recipientId": row["recipientId"],
         "roomId": row["roomId"],
         "timestamp": row["timestamp"],
