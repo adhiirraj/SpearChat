@@ -1,8 +1,5 @@
 const app = {
-    ws: new WebSocket(
-        (window.location.protocol === "https:" ? "wss://" : "ws://") +
-        window.location.host + "/ws"
-    ),
+    ws: new WebSocket(window.SPEARCHAT_WS_URL),
     myKeys: null,
     pkCache: {},
     pendingPkResolvers: {},
@@ -118,7 +115,8 @@ const app = {
             if (message.type === "message_history") {
                 chat.renderHistory(message.messages || [], {
                     username: message.username || null,
-                    roomId: message.roomId == null ? null : message.roomId
+                    roomId: message.roomId == null ? null : message.roomId,
+                    requestId: message.requestId
                 });
                 return;
             }

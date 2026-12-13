@@ -85,20 +85,26 @@ const ui = {
         item.append(avatar, info);
         item.addEventListener("click", onClick);
         section.appendChild(item);
+        return item;
     },
 
     renderRoomList: (rooms) => {
         const section = document.getElementById("rooms-section");
         section.replaceChildren();
-        rooms.forEach(room => {
-            ui._addListItem(section, room.name, "ENCRYPTED ROOM", () => chat.loadRoom(room.id, room.name));
-        });
+        rooms.forEach(ui.addRoomToList);
     },
 
     addRoomToList: (room) => {
         const section = document.getElementById("rooms-section");
-        if ([...section.querySelectorAll(".item-name")].some(el => el.textContent === room.name)) return;
-        ui._addListItem(section, room.name, "ENCRYPTED ROOM", () => chat.loadRoom(room.id, room.name));
+        const roomId = String(room.id);
+        if ([...section.querySelectorAll("[data-room-id]")].some(el => el.dataset.roomId === roomId)) return;
+        const item = ui._addListItem(
+            section,
+            room.name,
+            "ENCRYPTED ROOM",
+            () => chat.loadRoom(room.id, room.name)
+        );
+        item.dataset.roomId = roomId;
     },
 
     renderMembers: (members = [], emptyMessage = "NO MEMBERS FOUND") => {

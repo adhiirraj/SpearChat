@@ -93,7 +93,7 @@ def login(username, password):
     return {"token": token, "user_id": user["id"], "username": user["username"]}
 
 
-def verify_token(token):
+def verify_session(token):
     if not isinstance(token, str) or len(token) < 32 or len(token) > 256:
         return None
     session = db.fetch_session_by_token(token)
@@ -106,7 +106,12 @@ def verify_token(token):
     except ValueError:
         db.delete_session(token)
         return None
-    if expires_at < datetime.now(timezone.utc):
+    if expires_at <= datetime.now(timezone.utc):
         db.delete_session(token)
         return None
-    return session["user_id"]
+    return {"user_id": session["user_id"], "expires_at": expires_at}
+
+
+def verify_token(token):
+    session = verify_session(token)
+    return session["user_id"] if session else None

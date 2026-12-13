@@ -5,14 +5,22 @@ services:
     plan: free
     region: singapore
     branch: main
-    buildCommand: pip install -r requirements.txt && npm install --no-audit --no-fund && npm run build
+    buildCommand: pip install -r requirements.txt
     startCommand: python server/main.py
     healthCheckPath: /healthz
     autoDeployTrigger: commit
-    domains:
-      - spearchat.adhiirraj.me
     envVars:
       - key: PYTHON_VERSION
         value: "3.12.8"
       - key: DATABASE_URL
         sync: false
+
+  - type: web
+    name: spearchat-client
+    runtime: static
+    branch: main
+    buildCommand: npm install --no-audit --no-fund && npm run build
+    staticPublishPath: ./client
+    autoDeployTrigger: commit
+    domains:
+      - spearchat.adhiirraj.me

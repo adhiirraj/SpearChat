@@ -1,8 +1,8 @@
 import asyncio
 import base64
 import json
-import mimetypes
 import os
+from datetime import datetime, timezone
 from http import HTTPStatus
 from pathlib import Path
 from urllib.parse import urlparse
@@ -21,13 +21,14 @@ import auth
 import db
 import init_db
 import router
+from rate_limit import AuthRateLimiter, client_rate_limit_key
 
 init_db.init_db()
 
 connected = {}
+auth_rate_limiter = AuthRateLimiter()
 HOST = "0.0.0.0"
 PORT = int(os.environ.get("PORT", "10000"))
-CLIENT_DIR = Path(__file__).resolve().parent.parent / "client"
 MAX_MESSAGE_SIZE = 1024 * 1024
 
 
@@ -48,30 +49,18 @@ async def process_http_request(path, request_headers):
             body,
         )
 
-    relative = "index.html" if route in ("", "/") else route.lstrip("/")
-    target = (CLIENT_DIR / relative).resolve()
-    if target != CLIENT_DIR and CLIENT_DIR not in target.parents:
-        body = b"Not found"
-        return (HTTPStatus.NOT_FOUND, [("Content-Length", str(len(body)))], body)
-    if not target.is_file():
-        body = b"Not found"
-        return (HTTPStatus.NOT_FOUND, [("Content-Length", str(len(body)))], body)
+    if route in ("", "/"):
+        body = b'SPEARCHAT client: <a href="https://spearchat.adhiirraj.me">open the web app</a>'
+        return (
+            HTTPStatus.OK,
+            [("Content-Type", "text/html; charset=utf-8"),
+             ("Content-Length", str(len(body))),
+             ("Cache-Control", "no-store")],
+            body,
+        )
 
-    body = target.read_bytes()
-    content_type = mimetypes.guess_type(str(target))[0] or "application/octet-stream"
-    # This app ships frequently changing HTML, CSS, and JavaScript together.
-    # Avoid stale cached client modules after a deploy (especially crypto.bundle.js).
-    return (
-        HTTPStatus.OK,
-        [
-            ("Content-Type", content_type),
-            ("Content-Length", str(len(body))),
-            ("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0"),
-            ("Pragma", "no-cache"),
-            ("Expires", "0"),
-        ],
-        body,
-    )
+    body = b"Not found"
+    return (HTTPStatus.NOT_FOUND, [("Content-Length", str(len(body)))], body)
 
 
 def _decode_b64_length(value, expected_length):
@@ -138,8 +127,28 @@ async def handler(websocket):
         return
 
     user_id = None
+    session_expires_at = None
+    client_key = client_rate_limit_key(websocket)
     try:
-        async for raw_message in websocket:
+        while True:
+            if session_expires_at is None:
+                raw_message = await websocket.recv()
+            else:
+                remaining = (session_expires_at - datetime.now(timezone.utc)).total_seconds()
+                if remaining <= 0:
+                    await websocket.close(code=1008, reason="Session expired")
+                    return
+                try:
+                    raw_message = await asyncio.wait_for(
+                        websocket.recv(), timeout=remaining
+                    )
+                except asyncio.TimeoutError:
+                    await websocket.close(code=1008, reason="Session expired")
+                    return
+
+            if session_expires_at and datetime.now(timezone.utc) >= session_expires_at:
+                await websocket.close(code=1008, reason="Session expired")
+                return
             if len(raw_message) > MAX_MESSAGE_SIZE:
                 await websocket.close(code=1009, reason="Message too large")
                 return
@@ -154,6 +163,13 @@ async def handler(websocket):
             msg_type = data.get("type")
 
             if msg_type == "register" and user_id is None:
+                retry_after = auth_rate_limiter.check(client_key, "register")
+                if retry_after:
+                    await websocket.send(json.dumps({
+                        "type": "error",
+                        "error": f"Too many login or registration attempts. Try again in {retry_after} seconds.",
+                    }))
+                    continue
                 result = auth.register(data.get("username"), data.get("password"))
                 await websocket.send(json.dumps(
                     {"type": "register_success"} if "success" in result else
@@ -162,6 +178,13 @@ async def handler(websocket):
                 continue
 
             if msg_type == "login" and user_id is None:
+                retry_after = auth_rate_limiter.check(client_key, "login")
+                if retry_after:
+                    await websocket.send(json.dumps({
+                        "type": "error",
+                        "error": f"Too many login or registration attempts. Try again in {retry_after} seconds.",
+                    }))
+                    continue
                 result = auth.login(data.get("username"), data.get("password"))
                 if "error" in result:
                     await websocket.send(json.dumps({"type": "error", "error": result["error"]}))
@@ -175,13 +198,14 @@ async def handler(websocket):
                 continue
 
             if msg_type == "auth" and user_id is None:
-                verified_id = auth.verify_token(data.get("token"))
-                user = db.fetch_user_by_id(verified_id) if verified_id else None
+                session = auth.verify_session(data.get("token"))
+                user = db.fetch_user_by_id(session["user_id"]) if session else None
                 if not user:
                     await websocket.send(json.dumps({"type": "error", "error": "Invalid or expired session"}))
                     await websocket.close(code=1008, reason="Authentication required")
                     return
                 user_id = user["id"]
+                session_expires_at = session["expires_at"]
                 websocket.user_id = user_id
                 connected[user_id] = websocket
                 await websocket.send(json.dumps({
@@ -263,17 +287,24 @@ async def handler(websocket):
 
             if msg_type == "fetch_room":
                 room_id = int(data.get("roomId"))
+                request_id = data.get("requestId")
+                if request_id is not None and (type(request_id) is not int or request_id < 1):
+                    raise ValueError("Invalid history request ID")
                 if not db.is_room_member(user_id, room_id):
                     raise PermissionError("You are not a member of this room")
                 history = db.fetch_room_messages(room_id)
                 await websocket.send(json.dumps({
                     "type": "message_history",
                     "roomId": room_id,
+                    "requestId": request_id,
                     "messages": [_serialize_message(row, "room") for row in history],
                 }))
                 continue
 
             if msg_type == "fetch_dm":
+                request_id = data.get("requestId")
+                if request_id is not None and (type(request_id) is not int or request_id < 1):
+                    raise ValueError("Invalid history request ID")
                 target = db.fetch_user_by_username(str(data.get("username", "")).strip().lower())
                 if not target or target["id"] == user_id:
                     raise ValueError("Invalid DM user")
@@ -281,6 +312,7 @@ async def handler(websocket):
                 await websocket.send(json.dumps({
                     "type": "message_history",
                     "username": target["username"],
+                    "requestId": request_id,
                     "messages": [_serialize_message(row, "dm") for row in history],
                 }))
                 continue

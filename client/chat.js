@@ -3,6 +3,7 @@ const chat = {
     activeRecipientId: null,
     activeRoomId: null,
     typingTimer: null,
+    historyRequestId: 0,
     lastConversationPrefix: "spearchat.last-conversation.v1.",
 
     rememberConversation: (conversation) => {
@@ -55,13 +56,15 @@ const chat = {
 
     loadDM: async (username) => {
         chat.rememberConversation({ type: "dm", username });
+        const requestId = ++chat.historyRequestId;
         chat.activeRecipient = username;
         chat.activeRecipientId = null;
         chat.activeRoomId = null;
         ui.setActiveChat(username, "DIRECT MESSAGE");
-        app.ws.send(JSON.stringify({ type: "fetch_dm", username }));
+        app.ws.send(JSON.stringify({ type: "fetch_dm", username, requestId }));
         try {
             const peer = await app.getRecipientPublicKey(username);
+            if (requestId !== chat.historyRequestId) return;
             chat.activeRecipientId = peer.userId;
             const firstSeen = window.cryptoState.trustIdentity(
                 peer.username,
@@ -70,15 +73,18 @@ const chat = {
                 peer.kemPublicKeySignature
             );
             const fingerprint = await window.cryptoState.fingerprint(peer.signaturePublicKey);
+            if (requestId !== chat.historyRequestId) return;
             ui.showPeerFingerprint(peer.username, fingerprint, firstSeen);
             // Fingerprint and pin state are shown in the header; no persistent banner.
         } catch (error) {
+            if (requestId !== chat.historyRequestId) return;
             ui.showStatus(error.message, true);
         }
     },
 
     loadRoom: async (roomId, name, fetchMembers = true) => {
         chat.rememberConversation({ type: "room", roomId: Number(roomId) });
+        const requestId = ++chat.historyRequestId;
         chat.activeRecipient = null;
         chat.activeRecipientId = null;
         chat.activeRoomId = Number(roomId);
@@ -94,7 +100,7 @@ const chat = {
         if (fetchMembers || !Array.isArray(cachedMembers)) {
             app.ws.send(JSON.stringify({ type: "get_room_members", roomId: Number(roomId) }));
         }
-        app.ws.send(JSON.stringify({ type: "fetch_room", roomId: Number(roomId) }));
+        app.ws.send(JSON.stringify({ type: "fetch_room", roomId: Number(roomId), requestId }));
     },
 
     createRoom: () => {
@@ -207,7 +213,7 @@ const chat = {
         }
     },
 
-    receive: async (message, forceDisplay = false) => {
+    receive: async (message, forceDisplay = false, historyRequestId = null) => {
         let verification;
         try {
             verification = await window.cryptoState.verifyMessage(
@@ -215,7 +221,9 @@ const chat = {
                 message.senderSignaturePublicKey,
                 message.sender
             );
+            if (historyRequestId !== null && historyRequestId !== chat.historyRequestId) return;
         } catch (error) {
+            if (historyRequestId !== null && historyRequestId !== chat.historyRequestId) return;
             ui.appendMessage("SECURITY", "MESSAGE BLOCKED — " + error.message, message.timestamp, "text", false);
             ui.showStatus(
                 "Message blocked: signature or identity verification failed. " + error.message,
@@ -226,11 +234,13 @@ const chat = {
 
         if (verification.firstSeen) {
             const fingerprint = await window.cryptoState.fingerprint(message.senderSignaturePublicKey);
+            if (historyRequestId !== null && historyRequestId !== chat.historyRequestId) return;
             ui.showPeerFingerprint(message.sender, fingerprint, true);
         }
 
         try {
             const plaintext = await window.cryptoState.decryptMessage(message, auth.userId);
+            if (historyRequestId !== null && historyRequestId !== chat.historyRequestId) return;
             // A successful verified + decrypted message supersedes any earlier
             // verification warning from another item in the loaded history.
             ui.clearStatus();
@@ -247,6 +257,7 @@ const chat = {
                 ui.showStatus("New encrypted message from " + message.sender + ". Open the conversation to view it.", false);
             }
         } catch (error) {
+            if (historyRequestId !== null && historyRequestId !== chat.historyRequestId) return;
             ui.appendMessage("SECURITY", "DECRYPTION FAILED — " + error.message, message.timestamp, "text", false);
             ui.showStatus(
                 "Message could not be decrypted for this account. " + error.message,
@@ -255,6 +266,9 @@ const chat = {
         }
     },
     renderHistory: async (messages, context = {}) => {
+        if (context.requestId == null || context.requestId !== chat.historyRequestId) {
+            return;
+        }
         // Ignore a delayed history response if the user has already opened another conversation.
         if (context.username &&
             (!chat.activeRecipient || chat.activeRecipient.toLowerCase() !== context.username.toLowerCase())) {
@@ -265,7 +279,8 @@ const chat = {
         }
         ui.clearMessages();
         for (const message of messages) {
-            await chat.receive(message, true);
+            if (context.requestId !== chat.historyRequestId) return;
+            await chat.receive(message, true, context.requestId);
         }
     }
 };

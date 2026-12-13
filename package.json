@@ -9,6 +9,8 @@
     "build": "esbuild client/crypto.js --bundle --format=esm --target=es2022 --outfile=client/crypto.bundle.js"
   },
   "dependencies": {
+    "@neon/config": "^1.14.8",
+    "@neon/env": "^2.1.11",
     "@noble/post-quantum": "0.7.1"
   },
   "devDependencies": {
