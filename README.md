@@ -25,4 +25,4 @@ Open http://localhost:8000. SQLite is used by default. Set `DATABASE_URL` to use
 
 ## Deploy
 
-The Render Blueprint in `render.yaml` creates the API Web Service and client Static Site. Set `DATABASE_URL` as a secret on the API service. Assign `spearchat.adhiirraj.me` to the Static Site and follow Render's DNS instructions. Update `client/config.js` if the API WebSocket URL changes.
+The Render Blueprint in `render.yaml` creates the API Web Service and client Static Site. Set `DATABASE_URL` as a secret on the API service. The Blueprint assigns `spearchat.adhiirraj.me` to the Static Site; follow Render's DNS instructions. Update `client/config.js` if the API WebSocket URL changes.

@@ -3,4 +3,4 @@ const websocketProtocol = window.location.protocol === "https:" ? "wss:" : "ws:"
 
 window.SPEARCHAT_WS_URL = isLocalHost
     ? `${websocketProtocol}//${window.location.hostname}:10000/ws`
-    : "wss://spearchat.onrender.com/ws";
+    : "wss://spearchat-6oxa.onrender.com/ws";

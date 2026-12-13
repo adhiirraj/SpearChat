@@ -9,6 +9,7 @@ services:
     startCommand: python server/main.py
     healthCheckPath: /healthz
     autoDeployTrigger: commit
+    domains: []
     envVars:
       - key: PYTHON_VERSION
         value: "3.12.8"
